@@ -6,7 +6,8 @@ Uso:
 Incluye municipios, barrios, centros poblados, calles (con alias de
 nomenclatura: "Cra 54" = "Carrera 54"), intersecciones ("Calle 72 con
 Carrera 54") y lugares con nombre (gasolineras, talleres, hospitales...).
-El esquema es el definido en la Fase 3, más la columna `aliases` y `osm_ref`.
+El esquema es el de la Fase 3 con dos cambios: columnas `aliases` y `osm_ref`, y
+FTS4 con texto normalizado en lugar de FTS5 (FTS5 no está en todos los Android).
 """
 from __future__ import annotations
 
@@ -25,7 +26,7 @@ from shapely.geometry import Point
 from shapely.strtree import STRtree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from nomenclature import aliases, parse_street  # noqa: E402
+from nomenclature import aliases, fold, parse_street  # noqa: E402
 
 SCHEMA = """
 CREATE TABLE place (
@@ -40,11 +41,10 @@ CREATE TABLE place (
   neighbourhood TEXT,
   rank INTEGER NOT NULL DEFAULT 0
 );
-CREATE VIRTUAL TABLE place_fts USING fts5(
-  name, aliases, municipality, neighbourhood,
-  content='place', content_rowid='id',
-  tokenize = "unicode61 remove_diacritics 2"
-);
+-- FTS4 (no FTS5): viene en el SQLite de todos los Android. El texto se guarda ya
+-- normalizado (minúsculas, sin tildes) con nomenclature.fold, y la app normaliza la
+-- consulta igual; así el tokenizador "simple" basta. docid = place.id.
+CREATE VIRTUAL TABLE place_fts USING fts4(name, aliases, municipality, neighbourhood);
 CREATE TABLE street_segment (
   street_kind TEXT NOT NULL,
   street_number TEXT NOT NULL,
@@ -233,10 +233,15 @@ def build(osm_path: str, out_path: str) -> dict:
             if len(hits):
                 muni, divipola, _ = col.municipalities[int(hits[0])]
         hood = None if r.kind in NEIGHBOURHOOD_KINDS else hoods.nearest(r.lat, r.lon)
-        db.execute(
+        alias_text = " | ".join(r.aliases)
+        cur = db.execute(
             "INSERT INTO place (osm_ref, name, aliases, kind, lat, lon, municipality, divipola, neighbourhood, rank)"
             " VALUES (?,?,?,?,?,?,?,?,?,?)",
-            (r.osm_ref, r.name, " | ".join(r.aliases), r.kind, r.lat, r.lon, muni, divipola or None, hood, r.rank),
+            (r.osm_ref, r.name, alias_text, r.kind, r.lat, r.lon, muni, divipola or None, hood, r.rank),
+        )
+        db.execute(
+            "INSERT INTO place_fts (docid, name, aliases, municipality, neighbourhood) VALUES (?,?,?,?,?)",
+            (cur.lastrowid, fold(r.name), fold(alias_text), fold(muni or ""), fold(hood or "")),
         )
         if r.kind == "calle":
             street = parse_street(r.name)
@@ -249,7 +254,7 @@ def build(osm_path: str, out_path: str) -> dict:
                         (street.kind, street.number + (f" {street.suffix}" if street.suffix else ""),
                          lat1, lon1, lat2, lon2, muni),
                     )
-    db.execute("INSERT INTO place_fts(place_fts) VALUES('rebuild')")
+    db.execute("INSERT INTO place_fts(place_fts) VALUES('optimize')")
     counts = dict(db.execute("SELECT kind, COUNT(*) FROM place GROUP BY kind").fetchall())
     db.execute("INSERT INTO meta VALUES ('schema', '1')")
     db.commit()

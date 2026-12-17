@@ -16,15 +16,18 @@ def db(tmp_path_factory):
 
 
 def search(db, text):
+    """Igual que la app: normaliza la consulta y busca cada palabra como prefijo."""
+    from nomenclature import fold
+    query = " ".join(f"{w}*" for w in fold(text).replace('"', " ").split())
     return db.execute(
         "SELECT p.name, p.kind, p.municipality, p.neighbourhood FROM place_fts f "
-        "JOIN place p ON p.id = f.rowid WHERE place_fts MATCH ? ORDER BY p.rank DESC",
-        (text,),
+        "JOIN place p ON p.id = f.docid WHERE place_fts MATCH ? ORDER BY p.rank DESC",
+        (query,),
     ).fetchall()
 
 
 def test_finds_street_by_alias(db):
-    names = [r[0] for r in search(db, '"cra 54"')]
+    names = [r[0] for r in search(db, "cra 54")]
     assert "Carrera 54" in names
 
 
@@ -40,6 +43,12 @@ def test_poi_gets_municipality_and_neighbourhood(db):
 
 def test_accents_are_ignored(db):
     assert search(db, "estacion")
+    assert search(db, "ESTACIÓN TERP")
+
+
+def test_fts_is_fts4(db):
+    sql = db.execute("SELECT sql FROM sqlite_master WHERE name='place_fts'").fetchone()[0]
+    assert "fts4" in sql.lower()
 
 
 def test_municipality_is_indexed(db):

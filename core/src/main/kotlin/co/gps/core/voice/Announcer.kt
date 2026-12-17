@@ -25,7 +25,8 @@ enum class VoiceMode { ALL, ALERTS_ONLY, MUTE }
  * - Cada aviso se dice una sola vez por ruta.
  *
  * Todas las frases salen de las instrucciones que genera Valhalla a partir del mapa;
- * aquí solo se decide el momento y se antepone la distancia.
+ * aquí solo se decide el momento, se antepone la distancia y se limpia el texto
+ * para la voz (SpeechCleanup).
  */
 class Announcer(private val route: Route) {
     private val spoken = HashSet<String>()
@@ -110,6 +111,10 @@ class Announcer(private val route: Route) {
     fun nearDistance(speedMps: Double): Double = maxOf(speedMps * NEAR_SECONDS, MIN_NEAR_M)
 
     private fun withChain(idx: Int, text: String): String {
+        if (SpeechCleanup.alreadyChained(text)) {
+            spoken.add("far-${idx + 1}") // Valhalla ya incluyó la siguiente maniobra
+            return text
+        }
         val following = route.maneuvers.getOrNull(idx + 1) ?: return text
         val current = route.maneuvers[idx]
         if (current.lengthM > CHAIN_M || following.type.isPassive) return text
@@ -122,5 +127,5 @@ class Announcer(private val route: Route) {
     private fun arrivalText(m: Maneuver): String = m.verbalPre ?: m.instruction
 
     private fun emit(key: String, text: String, priority: Priority): Announcement? =
-        if (spoken.add(key)) Announcement(text, priority, key) else null
+        if (spoken.add(key)) Announcement(SpeechCleanup.clean(text), priority, key) else null
 }
