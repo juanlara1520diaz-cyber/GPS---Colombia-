@@ -38,6 +38,12 @@ class MapController(val map: MapLibreMap, private val style: Style) {
         map.animateCamera(CameraUpdateFactory.newLatLngBounds(b.build(), padding), 600)
     }
 
+    /** Muestra una caja [oeste, sur, este, norte] (p. ej. la región descargada). */
+    fun showBox(bbox: List<Double>, padding: Int) {
+        val b = LatLngBounds.Builder().include(LatLng(bbox[1], bbox[0])).include(LatLng(bbox[3], bbox[2])).build()
+        map.moveCamera(CameraUpdateFactory.newLatLngBounds(b, padding))
+    }
+
     /** Vista de conducción: centrada adelante del vehículo, girada según el rumbo e inclinada. */
     fun follow(p: LatLon, bearing: Double, tilt: Double = 50.0, zoom: Double = 16.5) {
         val pos = CameraPosition.Builder()

@@ -73,15 +73,16 @@ class SearchIndex(private val maps: MapStore) {
             buildList {
                 while (c.moveToNext()) {
                     val p = LatLon(c.getDouble(2), c.getDouble(3))
-                    add(
-                        Place(c.getString(0), c.getString(1), p, c.getString(4), c.getString(5),
-                            near?.let { Geo.distance(it, p) }) to c.getInt(6),
-                    )
+                    // Una distancia de cientos de km (GPS aún sin fijar o fuera de la región) no se muestra.
+                    val dist = near?.let { Geo.distance(it, p) }?.takeIf { it < 300_000 }
+                    add(Place(c.getString(0), c.getString(1), p, c.getString(4), c.getString(5), dist) to c.getInt(6))
                 }
             }
         }
-        // Orden: importancia y cercanía. Un barrio a 2 km gana a una tienda homónima a 40 km.
-        val sorted = rows.sortedBy { (place, rank) -> -rank * 1000.0 + (place.distanceM ?: 0.0) / 50.0 }.map { it.first }
+        // Orden: coincidencia con el nombre, importancia y cercanía (SearchRanking, probado en core).
+        val sorted = rows.sortedByDescending { (place, rank) ->
+            co.gps.core.text.SearchRanking.score(place.name, text, rank, place.distanceM)
+        }.map { it.first }
         if (sorted.isEmpty() && q.kind == "interseccion") {
             // La esquina no está en el mapa (las vías no comparten un cruce en OSM): se ofrece la vía.
             val street = co.gps.core.text.Nomenclature.parseAddress(text)?.street?.longName

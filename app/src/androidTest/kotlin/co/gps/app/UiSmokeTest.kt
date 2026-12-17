@@ -4,6 +4,7 @@ import android.Manifest
 import android.graphics.Bitmap
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -16,6 +17,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import kotlin.test.assertTrue
 
 /**
  * Arranca la app real con el mapa del Atlántico instalado y recorre inicio → búsqueda.
@@ -48,8 +50,12 @@ class UiSmokeTest {
         compose.onNodeWithText("¿A dónde vas?").performClick()
         waitText("Gasolinera")
         compose.onNode(hasText("Lugar, barrio", substring = true)).performTextInput("el prado")
-        waitText("Barrio")
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("El Prado").fetchSemanticsNodes().isNotEmpty() }
         shot("2-busqueda-prado")
+        // El barrio con ese nombre exacto debe ir antes que los que solo se parecen.
+        val prado = compose.onAllNodesWithText("El Prado").fetchSemanticsNodes().first().boundsInRoot.top
+        val others = compose.onAllNodesWithText("Pradomar").fetchSemanticsNodes().map { it.boundsInRoot.top }
+        others.forEach { assertTrue(prado < it, "El Prado debería ir antes que Pradomar") }
         compose.onNodeWithText("Gasolinera").performClick()
         waitText("Gasolinera ·")
         shot("3-gasolineras")

@@ -129,9 +129,17 @@ private fun MapSync(c: MapController?, ui: UiState, nav: NavState) {
     }
     var centered by remember { mutableStateOf(false) }
     LaunchedEffect(c, ui.fix != null) {
-        if (!centered && !nav.active) ui.fix?.let { c.center(it.position); centered = true }
+        if (centered || nav.active) return@LaunchedEffect
+        val bbox = ui.installed?.regions?.firstOrNull()?.bbox
+        val fix = ui.fix
+        // Con GPS dentro de la región se centra en la posición; si no, se muestra toda la región.
+        if (fix != null && (bbox == null || inside(fix.position, bbox))) { c.center(fix.position); centered = true }
+        else if (bbox != null) c.showBox(bbox, 60)
     }
 }
+
+private fun inside(p: co.gps.core.geo.LatLon, bbox: List<Double>) =
+    p.lon in bbox[0]..bbox[2] && p.lat in bbox[1]..bbox[3]
 
 @Composable
 private fun Message(text: String) {
@@ -184,12 +192,9 @@ private fun HomeScreen(vm: AppViewModel, ui: UiState, onRecenter: () -> Unit) {
             Spacer(Modifier.height(8.dp))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BigButton(if (home != null) "Casa" else "Casa (sin guardar)", Modifier.weight(1f), enabled = home != null) {
-                home?.let(vm::choose)
-            }
-            BigButton(if (work != null) "Trabajo" else "Trabajo (sin guardar)", Modifier.weight(1f), enabled = work != null) {
-                work?.let(vm::choose)
-            }
+            // Sin guardar quedan desactivados; cómo guardarlos se explica en la búsqueda.
+            BigButton("Casa", Modifier.weight(1f), enabled = home != null) { home?.let(vm::choose) }
+            BigButton("Trabajo", Modifier.weight(1f), enabled = work != null) { work?.let(vm::choose) }
         }
         Spacer(Modifier.height(24.dp))
     }
