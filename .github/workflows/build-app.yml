@@ -65,3 +65,52 @@ jobs:
           name: gps-apk
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 30
+
+  # Pruebas en un emulador Android con los mapas reales del Atlántico (motor de rutas y buscador).
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Plataforma Android 36
+        run: |
+          set +o pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0" > /dev/null
+      - name: Mapas de prueba (Release maps-latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p app/src/androidTest/assets
+          gh release download maps-latest -p manifest.json -D app/src/androidTest/assets --clobber
+          for url in $(python3 -c "import json;m=json.load(open('app/src/androidTest/assets/manifest.json'));print(' '.join(f['url'] for f in m['regions'][0]['files']))"); do
+            curl -fsSL --retry 5 -o "app/src/androidTest/assets/$(basename $url)" "$url"
+          done
+          ls -lh app/src/androidTest/assets
+      - name: Habilitar KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Pruebas en emulador (API 34, x86_64)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          ram-size: 4096M
+          disable-animations: true
+          script: ./gradlew --no-daemon -PabiAll :app:connectedDebugAndroidTest && (adb logcat -d -s System.out:I TestRunner:I | tail -n 60)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-test-report
+          path: app/build/reports/androidTests/
+          retention-days: 14

@@ -18,7 +18,9 @@ android {
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = "0.1.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
         // El OPPO A5m y casi todos los teléfonos actuales son arm64; reduce el tamaño del APK.
-        ndk { abiFilters += listOf("arm64-v8a") }
+        // Con -PabiAll se incluyen todas (para el emulador x86_64 de las pruebas).
+        if (!project.hasProperty("abiAll")) ndk { abiFilters += listOf("arm64-v8a") }
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -77,4 +79,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 
     testImplementation(kotlin("test"))
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation(kotlin("test"))
 }

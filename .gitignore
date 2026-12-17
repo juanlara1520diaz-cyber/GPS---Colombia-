@@ -20,3 +20,5 @@ local.properties
 .idea/
 # Gradle
 .kotlin/
+# Mapas de prueba que el flujo descarga para las pruebas en emulador
+app/src/androidTest/assets/
