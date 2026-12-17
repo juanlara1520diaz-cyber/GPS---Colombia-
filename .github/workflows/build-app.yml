@@ -107,7 +107,8 @@ jobs:
           target: google_apis
           ram-size: 4096M
           disable-animations: true
-          script: ./gradlew --no-daemon -PabiAll :app:connectedDebugAndroidTest && (adb logcat -d -s System.out:I TestRunner:I | tail -n 60)
+          # Una sola línea: el runner ejecuta cada línea por separado. Siempre muestra la salida de las pruebas.
+          script: ./gradlew --no-daemon -PabiAll :app:connectedDebugAndroidTest; s=$?; adb logcat -d -s System.out:I | tail -n 80; exit $s
       - uses: actions/upload-artifact@v4
         if: always()
         with:

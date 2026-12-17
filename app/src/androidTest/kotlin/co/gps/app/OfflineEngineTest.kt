@@ -69,6 +69,15 @@ class OfflineEngineTest {
         println("Evitando peajes: ${noToll[0].lengthM} m, peaje: ${noToll[0].hasToll}")
     }
 
+    @Test fun atributosDelMapaEnLaRuta() = runBlocking {
+        val router = Router(target, maps)
+        val route = router.route(listOf(LatLon(10.9639, -74.7964), LatLon(10.6318, -74.9216)), RouteOptions(alternates = 0)).first()
+        val attrs = router.attributes(route)
+        assertTrue(attrs != null && attrs.edges.isNotEmpty(), "sin atributos del mapa")
+        println("Atributos: ${attrs!!.edges.size} aristas, ${attrs.edges.count { it.speedLimitKmh != null }} con límite, eventos: ${attrs.events.size}")
+        assertTrue(attrs.events.any { it is co.gps.core.route.MapEvent.TollBooth }, "esperaba la caseta de peaje")
+    }
+
     @Test fun puntoSinViaDaErrorClaro() = runBlocking {
         val router = Router(target, maps)
         val error = runCatching {

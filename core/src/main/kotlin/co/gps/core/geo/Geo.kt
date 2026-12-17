@@ -55,6 +55,24 @@ object Geo {
         return min(1.0, max(0.0, ((px - ax) * dx + (py - ay) * dy) / len2))
     }
 
+    /** Codifica puntos como polilínea (algoritmo de Google); Valhalla usa precisión 6. */
+    fun encodePolyline(points: List<LatLon>, precision: Int = 6): String {
+        val factor = Math.pow(10.0, precision.toDouble())
+        val sb = StringBuilder()
+        var pLat = 0L; var pLon = 0L
+        fun enc(v: Long) {
+            var x = if (v < 0) (v shl 1).inv() else v shl 1
+            while (x >= 0x20) { sb.append(((0x20 or (x and 0x1f).toInt()) + 63).toChar()); x = x shr 5 }
+            sb.append((x + 63).toInt().toChar())
+        }
+        for (p in points) {
+            val lat = Math.round(p.lat * factor); val lon = Math.round(p.lon * factor)
+            enc(lat - pLat); enc(lon - pLon)
+            pLat = lat; pLon = lon
+        }
+        return sb.toString()
+    }
+
     /**
      * Decodifica una polilínea codificada (algoritmo de Google) con la precisión dada.
      * Valhalla usa precisión 6.

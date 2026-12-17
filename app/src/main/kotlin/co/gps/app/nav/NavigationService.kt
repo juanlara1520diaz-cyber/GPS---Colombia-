@@ -24,6 +24,7 @@ import co.gps.core.nav.Fix
 import co.gps.core.nav.Progress
 import co.gps.core.nav.RouteTracker
 import co.gps.core.route.Route
+import co.gps.core.route.RouteAttributes
 import co.gps.core.route.RouteOptions
 import co.gps.core.voice.Announcer
 import co.gps.core.voice.SpokenText
@@ -50,6 +51,8 @@ data class NavState(
     val error: String? = null,
     /** Puntos marcados por el usuario como cerrados en este viaje: el recálculo los evita. */
     val closures: List<LatLon> = emptyList(),
+    /** Límite de velocidad del tramo actual según el mapa (km/h), o null si no está etiquetado. */
+    val speedLimitKmh: Int? = null,
 )
 
 /**
@@ -122,10 +125,19 @@ class NavigationService : LifecycleService() {
         return START_NOT_STICKY
     }
 
+    private var attributes: RouteAttributes? = null
+
     private fun begin(route: Route, announceStart: Boolean) {
         tracker = RouteTracker(route)
-        announcer = Announcer(route).apply { mode = _state.value.voiceMode }
+        val a = Announcer(route).apply { mode = _state.value.voiceMode }
+        announcer = a
+        attributes = null
         deviation.reset()
+        // Límites, peajes y zona urbana: se consultan aparte para no retrasar el arranque.
+        lifecycleScope.launch {
+            val attrs = app.router.attributes(route)
+            if (announcer === a) { a.attributes = attrs; attributes = attrs }
+        }
         if (announceStart) lifecycleScope.launch {
             // La voz tarda un momento en arrancar.
             repeat(20) { if (speaker.ready == null) delay(150) }
@@ -143,7 +155,10 @@ class NavigationService : LifecycleService() {
         a.mode = s.voiceMode
 
         val progress = t.update(fix)
-        _state.value = s.copy(progress = progress, fix = fix, gpsWeak = false)
+        _state.value = s.copy(
+            progress = progress, fix = fix, gpsWeak = false,
+            speedLimitKmh = attributes?.speedLimitAt(progress.distanceAlongM),
+        )
 
         val atEnd = progress.nextManeuverIndex == route.maneuvers.lastIndex &&
             progress.distanceRemainingM <= ARRIVAL_RADIUS_M

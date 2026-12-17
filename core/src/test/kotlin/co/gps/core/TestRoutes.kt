@@ -2,27 +2,10 @@ package co.gps.core
 
 import co.gps.core.geo.Geo
 import co.gps.core.geo.LatLon
-import kotlin.math.roundToLong
 
 /** Utilidades para construir respuestas de Valhalla sintéticas en las pruebas. */
 object TestRoutes {
-    fun encode(points: List<LatLon>, precision: Int = 6): String {
-        val factor = Math.pow(10.0, precision.toDouble())
-        val sb = StringBuilder()
-        var pLat = 0L; var pLon = 0L
-        for (p in points) {
-            val lat = (p.lat * factor).roundToLong(); val lon = (p.lon * factor).roundToLong()
-            enc(lat - pLat, sb); enc(lon - pLon, sb)
-            pLat = lat; pLon = lon
-        }
-        return sb.toString()
-    }
-
-    private fun enc(v: Long, sb: StringBuilder) {
-        var x = if (v < 0) (v shl 1).inv() else v shl 1
-        while (x >= 0x20) { sb.append(((0x20 or (x and 0x1f).toInt()) + 63).toChar()); x = x shr 5 }
-        sb.append((x + 63).toInt().toChar())
-    }
+    fun encode(points: List<LatLon>, precision: Int = 6): String = Geo.encodePolyline(points, precision)
 
     /** Punto a `east` metros al este y `north` al norte de un origen en Barranquilla. */
     val ORIGIN = LatLon(10.98, -74.80)

@@ -31,6 +31,7 @@ env:
   REGION: atlantico
   REGION_ISO: CO-ATL
   COUNTRY_PBF_URL: https://download.geofabrik.de/south-america/colombia-latest.osm.pbf
+  FALLBACK_PBF_URL: https://download.openstreetmap.fr/extracts/south-america/colombia-latest.osm.pbf
   VALHALLA_IMAGE: ghcr.io/valhalla/valhalla:3.9.2
   TILER_RELEASE: v0.11.2
 
@@ -62,15 +63,42 @@ jobs:
       - name: Pruebas de los scripts
         run: python -m pytest -q pipeline/tests
 
-      - name: Descargar Colombia (Geofabrik)
+      # Copia de la descarga anterior: si las fuentes fallan, se usa (datos más viejos, pero válidos).
+      - name: Restaurar copia anterior de Colombia
+        uses: actions/cache/restore@v4
+        with:
+          path: cache/colombia.osm.pbf
+          key: osm-colombia-${{ github.run_id }}
+          restore-keys: osm-colombia-
+
+      - name: Descargar Colombia (Geofabrik, respaldo openstreetmap.fr, luego caché)
         run: |
-          mkdir -p work dist
-          curl -fsSL --retry 8 --retry-all-errors --retry-delay 30 -o work/colombia.osm.pbf "$COUNTRY_PBF_URL"
-          curl -fsSL --retry 8 --retry-all-errors --retry-delay 30 -o work/colombia.osm.pbf.md5 "$COUNTRY_PBF_URL.md5"
-          (cd work && sed 's/colombia-latest/colombia/' colombia.osm.pbf.md5 | md5sum -c -)
+          mkdir -p work dist cache
+          get() { curl -fsSL --retry 3 --retry-all-errors --retry-delay 20 -o "$2" "$1"; }
+          SOURCE=""
+          if get "$COUNTRY_PBF_URL" work/colombia.osm.pbf && get "$COUNTRY_PBF_URL.md5" work/colombia.osm.pbf.md5 \
+             && (cd work && sed 's/colombia-latest/colombia/' colombia.osm.pbf.md5 | md5sum -c -); then
+            SOURCE="Geofabrik"
+          elif get "$FALLBACK_PBF_URL" work/colombia.osm.pbf && osmium fileinfo -e work/colombia.osm.pbf > /dev/null; then
+            SOURCE="openstreetmap.fr"
+          elif [ -s cache/colombia.osm.pbf ]; then
+            cp cache/colombia.osm.pbf work/colombia.osm.pbf
+            SOURCE="copia en caché (las fuentes no respondieron)"
+          else
+            echo "::error::Ninguna fuente de datos respondió y no hay copia en caché"; exit 1
+          fi
           OSM_TS=$(osmium fileinfo -g header.option.osmosis_replication_timestamp work/colombia.osm.pbf)
+          [ -n "$OSM_TS" ] || OSM_TS=$(date -u -r work/colombia.osm.pbf +%Y-%m-%dT%H:%M:%SZ)
           echo "OSM_DATE=${OSM_TS%%T*}" >> "$GITHUB_ENV"
+          cp work/colombia.osm.pbf cache/colombia.osm.pbf
+          echo "Fuente: $SOURCE · datos del ${OSM_TS%%T*}" | tee -a "$GITHUB_STEP_SUMMARY"
           ls -lh work/colombia.osm.pbf
+
+      - name: Guardar copia de Colombia
+        uses: actions/cache/save@v4
+        with:
+          path: cache/colombia.osm.pbf
+          key: osm-colombia-${{ github.run_id }}
 
       - name: Recortar la región
         run: |

@@ -397,12 +397,26 @@ private fun NavigateScreen(vm: AppViewModel, nav: NavState) {
             nav.arrived -> Banner("Llegaste a tu destino")
         }
         Spacer(Modifier.weight(1f))
-        // 4. Velocidad
+        // 4. Velocidad y límite (el límite solo si el mapa lo tiene etiquetado en ese tramo)
         val kmh = ((nav.fix?.speedMps ?: 0.0) * 3.6).roundToInt()
-        Box(Modifier.size(80.dp).background(MaterialTheme.colorScheme.surface, CircleShape).border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("$kmh", fontSize = 26.sp, fontWeight = FontWeight.Bold)
-                Text("km/h", fontSize = 11.sp)
+        val limit = nav.speedLimitKmh
+        val over = limit != null && kmh > limit + 5
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(80.dp).background(if (over) Color(0xFFFFCDD2) else MaterialTheme.colorScheme.surface, CircleShape)
+                    .border(3.dp, if (over) Color(0xFFC62828) else MaterialTheme.colorScheme.onSurface, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("$kmh", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = if (over) Color(0xFFC62828) else Color.Unspecified)
+                    Text("km/h", fontSize = 11.sp)
+                }
+            }
+            if (limit != null) {
+                Spacer(Modifier.width(8.dp))
+                Box(Modifier.size(56.dp).background(Color.White, CircleShape).border(6.dp, Color(0xFFD32F2F), CircleShape), contentAlignment = Alignment.Center) {
+                    Text("$limit", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+                }
             }
         }
         Spacer(Modifier.height(8.dp))

@@ -4,6 +4,7 @@ import android.content.Context
 import co.gps.app.data.MapStore
 import co.gps.core.geo.LatLon
 import co.gps.core.route.Route
+import co.gps.core.route.RouteAttributes
 import co.gps.core.route.RouteOptions
 import co.gps.core.route.RoutingException
 import co.gps.core.route.ValhallaJson
@@ -46,6 +47,16 @@ class Router(private val context: Context, private val maps: MapStore) {
                 throw RoutingException(explain(e.message ?: ""))
             }
             ValhallaJson.parseRoutes(raw)
+        }
+    }
+
+    /**
+     * Atributos del mapa a lo largo de la ruta (límites de velocidad, peajes, densidad urbana).
+     * Si falla, devuelve null: la navegación sigue sin esos avisos.
+     */
+    suspend fun attributes(route: Route): RouteAttributes? = withContext(Dispatchers.Default) {
+        lock.withLock {
+            runCatching { RouteAttributes.parse(route, engine().traceAttributesRaw(RouteAttributes.request(route))) }.getOrNull()
         }
     }
 

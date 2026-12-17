@@ -31,6 +31,12 @@ enum class VoiceMode { ALL, ALERTS_ONLY, MUTE }
 class Announcer(private val route: Route) {
     private val spoken = HashSet<String>()
 
+    /**
+     * Atributos del mapa a lo largo de la ruta (límites, peajes, zona urbana), si se pudieron
+     * obtener. Sin ellos la navegación funciona igual, solo sin esos avisos.
+     */
+    var attributes: co.gps.core.route.RouteAttributes? = null
+
     /** Curvas cerradas de la ruta (calculadas de su geometría al crear el anunciador). */
     val curves = co.gps.core.nav.CurveDetector.detect(route)
 
@@ -62,6 +68,7 @@ class Announcer(private val route: Route) {
         if (mode == VoiceMode.MUTE) return emptyList()
         val out = ArrayList<Announcement>()
         curveWarning(progress, speedMps)?.let(out::add)
+        out += mapEvents(progress, speedMps)
         val v = maxOf(speedMps ?: 0.0, MIN_SPEED_MPS)
         val idx = progress.nextManeuverIndex
         val next = route.maneuvers[idx]
@@ -118,6 +125,32 @@ class Announcer(private val route: Route) {
             return emit("curve-$i", "Precaución, curva pronunciada a la ${c.direction}. Reduzca la velocidad.", Priority.SAFETY)
         }
         return null
+    }
+
+    /** Avisos de eventos del mapa: peaje más adelante, cambio de límite, entrada a zona urbana. */
+    private fun mapEvents(progress: Progress, speedMps: Double?): List<Announcement> {
+        val attrs = attributes ?: return emptyList()
+        val d = progress.distanceAlongM
+        val v = maxOf(speedMps ?: 0.0, MIN_SPEED_MPS)
+        val out = ArrayList<Announcement>()
+        attrs.events.forEachIndexed { i, e ->
+            when (e) {
+                is co.gps.core.route.MapEvent.TollBooth ->
+                    if (mode == VoiceMode.ALL && e.atM - d in 0.0..maxOf(v * 40.0, 600.0))
+                        emit("toll-$i", "Más adelante encontrará un peaje.", Priority.INFO)?.let(out::add)
+                is co.gps.core.route.MapEvent.SpeedLimit ->
+                    if (d - e.atM in -30.0..100.0) {
+                        val lower = e.previousKmh != null && e.kmh < e.previousKmh
+                        if (lower || mode == VoiceMode.ALL)
+                            emit("limit-$i", "Atención, el límite de velocidad cambia a ${e.kmh} kilómetros por hora.",
+                                if (lower) Priority.SAFETY else Priority.INFO)?.let(out::add)
+                    }
+                is co.gps.core.route.MapEvent.UrbanEntry ->
+                    if (mode == VoiceMode.ALL && d - e.atM in -50.0..100.0)
+                        emit("urban-$i", "Está entrando a una zona urbana.", Priority.INFO)?.let(out::add)
+            }
+        }
+        return out
     }
 
     /** Aviso de desvío (siempre, salvo silencio). */
