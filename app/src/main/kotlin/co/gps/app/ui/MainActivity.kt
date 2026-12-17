@@ -71,7 +71,13 @@ class MainActivity : ComponentActivity() {
             val night = isNight(vm.settings.nightMode, isSystemInDarkTheme())
             AppTheme(night) {
                 BackHandler(enabled = ui.screen != Screen.HOME && ui.screen != Screen.NAVIGATE) { vm.back() }
-                LaunchedEffect(nav.active) { if (nav.active && ui.screen != Screen.NAVIGATE) vm.go(Screen.NAVIGATE) }
+                // Al terminar la navegación (llegada o "Terminar") se vuelve al mapa.
+                var wasActive by remember { mutableStateOf(false) }
+                LaunchedEffect(nav.active) {
+                    if (nav.active && ui.screen != Screen.NAVIGATE) vm.go(Screen.NAVIGATE)
+                    if (wasActive && !nav.active) vm.stopNavigation()
+                    wasActive = nav.active
+                }
                 AppScreens(vm, ui, nav, night, hasLocation.value)
             }
         }

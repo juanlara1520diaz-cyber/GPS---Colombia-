@@ -2,6 +2,7 @@ package co.gps.app.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -28,6 +29,10 @@ fun MapHost(
 ) {
     val context = LocalContext.current
     val mapView = remember { MapView(context).apply { onCreate(null) } }
+    // El toque largo se registra una sola vez aunque el estilo se recargue (día/noche).
+    val longPress = remember { mutableStateOf(onLongPress) }
+    longPress.value = onLongPress
+    val listenerAdded = remember { mutableStateOf(false) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
 
     DisposableEffect(lifecycle) {
@@ -52,7 +57,10 @@ fun MapHost(
             map.uiSettings.setCompassEnabled(true)
             val json = MapStyle.build(pmtilesPath, if (night) MapStyle.NIGHT else MapStyle.DAY)
             map.setStyle(Style.Builder().fromJson(json)) { style -> onReady(MapController(map, style)) }
-            map.addOnMapLongClickListener { p -> onLongPress(LatLon(p.latitude, p.longitude)); true }
+            if (!listenerAdded.value) {
+                map.addOnMapLongClickListener { p -> longPress.value(LatLon(p.latitude, p.longitude)); true }
+                listenerAdded.value = true
+            }
         }
         onDispose { }
     }

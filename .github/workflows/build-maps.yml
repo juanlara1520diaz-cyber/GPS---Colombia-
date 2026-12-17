@@ -65,8 +65,8 @@ jobs:
       - name: Descargar Colombia (Geofabrik)
         run: |
           mkdir -p work dist
-          curl -fsSL --retry 5 -o work/colombia.osm.pbf "$COUNTRY_PBF_URL"
-          curl -fsSL --retry 5 -o work/colombia.osm.pbf.md5 "$COUNTRY_PBF_URL.md5"
+          curl -fsSL --retry 8 --retry-all-errors --retry-delay 30 -o work/colombia.osm.pbf "$COUNTRY_PBF_URL"
+          curl -fsSL --retry 8 --retry-all-errors --retry-delay 30 -o work/colombia.osm.pbf.md5 "$COUNTRY_PBF_URL.md5"
           (cd work && sed 's/colombia-latest/colombia/' colombia.osm.pbf.md5 | md5sum -c -)
           OSM_TS=$(osmium fileinfo -g header.option.osmosis_replication_timestamp work/colombia.osm.pbf)
           echo "OSM_DATE=${OSM_TS%%T*}" >> "$GITHUB_ENV"

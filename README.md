@@ -4,8 +4,19 @@ App Android de navegación paso a paso, **100 % local y de uso personal**: mapa,
 búsqueda, rutas y voz funcionan sin Internet. Empieza por el departamento del
 Atlántico, en modo motocicleta.
 
-> Estado: **Fase 5 en curso**. Primera prueba de concepto: el proceso que genera
-> los mapas. La app Android todavía no existe.
+> Estado: **Fase 5 (MVP) en curso.** Proceso de mapas funcionando y publicado; núcleo de
+> navegación probado con rutas reales; la app Android compila y se prueba en emulador.
+> Falta probarla en el teléfono. Detalle en [docs/PROGRESO.md](docs/PROGRESO.md).
+
+## Instalar la app en el teléfono
+
+1. En GitHub, pestaña **Actions → build-app**, abre la ejecución más reciente en verde.
+2. En **Artifacts**, descarga `gps-apk` (un .zip con el APK adentro) y descomprímelo.
+3. En el teléfono, abre el `.apk` y permite "Instalar apps desconocidas" para esa app.
+4. Abre **GPS**, concede la ubicación precisa y descarga el mapa del Atlántico con Wi‑Fi.
+
+Mientras no exista una clave de firma fija (ver PROGRESO), para instalar una versión
+nueva hay que desinstalar la anterior.
 
 ## Cómo funciona
 
@@ -27,11 +38,13 @@ Para lanzarlo a mano: pestaña **Actions → build-maps → Run workflow**.
 ## Estructura
 
 ```
+core/                lógica de navegación en Kotlin puro (rutas, avance, desvío, voz, búsqueda)
+app/                 app Android (mapa MapLibre, Valhalla, servicio de navegación, pantallas)
 pipeline/            proceso de mapas (Python + herramientas OSM)
   scripts/           recorte, cobertura, índice, manifiesto, validación
   regions/           regiones y rutas de control
   tests/             pruebas con datos sintéticos
-.github/workflows/   build-maps (semanal) y tests (en cada cambio)
+.github/workflows/   build-maps (semanal), build-app (APK + emulador) y tests
 docs/                documentos de diseño
 ```
 
@@ -39,8 +52,12 @@ docs/                documentos de diseño
 
 ```sh
 pip install -r pipeline/requirements.txt
-python -m pytest -q pipeline/tests
+python -m pytest -q pipeline/tests      # proceso de mapas
+./gradlew :core:test                    # núcleo de navegación (solo necesita Java 17+)
 ```
+
+La app Android se compila en GitHub Actions (`build-app`), que también la prueba en un
+emulador con los mapas reales del Atlántico.
 
 ## Licencias
 
