@@ -4,9 +4,18 @@ App Android de navegación paso a paso, **100 % local y de uso personal**: mapa,
 búsqueda, rutas y voz funcionan sin Internet. Empieza por el departamento del
 Atlántico, en modo motocicleta.
 
-> Estado: **Fase 5 (MVP) en curso.** Proceso de mapas funcionando y publicado; núcleo de
-> navegación probado con rutas reales; la app Android compila y se prueba en emulador.
-> Falta probarla en el teléfono. Detalle en [docs/PROGRESO.md](docs/PROGRESO.md).
+> Estado: **MVP completo y probado en emulador; falta probarlo en el teléfono.**
+> Mapas del Atlántico publicados cada semana; 41 + 52 pruebas automáticas y 8 pruebas en
+> emulador Android (incluido el flujo buscar → rutas → navegar con GPS simulado).
+> Detalle en [docs/PROGRESO.md](docs/PROGRESO.md).
+
+## Capturas (emulador Android 14, mapa real del Atlántico, sin Internet)
+
+Generadas automáticamente por las pruebas de `build-app`; el GPS del emulador es simulado.
+
+| Inicio | Búsqueda | Rutas | Navegación |
+| --- | --- | --- | --- |
+| ![Inicio](docs/capturas/gps-1-inicio.png) | ![Búsqueda](docs/capturas/gps-2-busqueda-prado.png) | ![Rutas](docs/capturas/gps-4-rutas.png) | ![Navegación](docs/capturas/gps-5-navegacion.png) |
 
 ## Instalar la app en el teléfono
 

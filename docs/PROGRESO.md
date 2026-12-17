@@ -7,8 +7,8 @@
 | Componente | Estado | Evidencia |
 | --- | --- | --- |
 | Proceso de mapas (GitHub Actions `build-maps`) | **Terminado y verificado** | Ejecución exitosa; Release `maps-2026-12-17-2` con 4 paquetes; 4/4 rutas de control |
-| Núcleo de navegación (`core/`, Kotlin puro) | **Terminado y probado** | 48 pruebas JUnit, con 3 rutas reales y atributos reales del Atlántico |
-| App Android (`app/`) | **Compila; motor probado en emulador** | APK de 51 MB (artefacto `gps-apk`); en emulador Android 14 pasaron 4/5 pruebas (rutas, alternativas, peajes, errores); la de búsqueda falló por usar el índice viejo FTS5 (ver errores) |
+| Núcleo de navegación (`core/`, Kotlin puro) | **Terminado y probado** | 52 pruebas JUnit, con 3 rutas reales y atributos reales del Atlántico |
+| App Android (`app/`) | **Compila y pasa 8/8 pruebas en emulador Android 14** | APK de 51 MB (artefacto `gps-apk`); flujo completo buscar → rutas → navegar probado con GPS simulado; capturas en `docs/capturas/` |
 | Alertas de curvas, límites, peajes y zona urbana | **Terminado en núcleo, integrado en la app** | `CurvesTest`, `RouteAttributesTest` |
 | Historial propio de velocidades (Fase 6) | **Terminado en núcleo, integrado en la app** | `SpeedHistoryTest`; falta probarlo en viajes reales |
 | Pruebas en el teléfono (A5m) | Pendiente | Requiere instalar el APK y salir en moto |
@@ -65,8 +65,8 @@ Conclusiones:
 | Conjunto | Cantidad | Dónde corre | Resultado |
 | --- | ---: | --- | --- |
 | `pipeline/tests` (Python) | 41 | local y GitHub (`tests`, `build-maps`) | todas pasan |
-| `core` (Kotlin, JUnit 5) | 48 | local y GitHub (`tests`, `build-app`) | todas pasan |
-| `app` en emulador (Android 14, x86_64) | 7 | GitHub (`build-app`, trabajo `emulator`) | ver "Pruebas en emulador" |
+| `core` (Kotlin, JUnit 5) | 52 | local y GitHub (`tests`, `build-app`) | todas pasan |
+| `app` en emulador (Android 14, x86_64) | 8 | GitHub (`build-app`, trabajo `emulator`) | ver "Pruebas en emulador" |
 
 Las pruebas de `core` con rutas reales (`RealRouteTest`) recorren las rutas completas a
 40 km/h con una lectura por segundo y verifican: cero desvíos falsos, cada maniobra
@@ -81,12 +81,13 @@ donde la app los busca y usa las clases reales de la app (`MapStore`, `Router`,
 | Prueba | Resultado (ejecuciones del 2026-12-17) |
 | --- | --- |
 | Mapa instalado se reconoce | pasa |
-| Ruta real en moto Centro → Puerto Colombia | pasa: 20,1 km, 19 min, 11 maniobras, calculada en 69–242 ms |
+| Ruta real en moto Centro → Puerto Colombia | pasa: 20,1 km, 19 min, 11 maniobras, calculada en 64–246 ms |
 | Alternativas y evitar peajes (Barranquilla → Sabanalarga) | pasa: 3 rutas; sin peaje 81,8 km frente a 46,7 km con peaje |
 | Atributos del mapa en la ruta | pasa: 407 tramos, 65 con límite, 4 eventos (3 cambios de límite y 1 peaje) |
 | Punto sin vía (en el mar) da un error claro | pasa: "No hay una vía cerca de uno de los puntos." |
-| Búsqueda en el SQLite de Android | FTS4 funciona ("Cra 54" encuentra la Carrera 54); la prueba de direcciones se ajustó a lo que hay en OSM (ver abajo) |
-| Interfaz: inicio → búsqueda con el mapa real, con capturas | nueva |
+| Búsqueda en el SQLite de Android | pasa: "Cra 54" → Carrera 54; "Cra 46 # 72-10" → Avenida Calle 72 con Avenida Carrera 46; "Cra 54 # 72-80" → aviso y la vía; gasolineras cercanas a 291 m |
+| Interfaz: inicio → búsqueda con el mapa real | pasa: El Prado primero; capturas 1–3 |
+| Flujo completo con GPS simulado: buscar Pradomar → rutas → navegar → terminar | pasa: ruta de 19,4 km, avanzó 159 m a 0 m de la ruta, sin recálculos; al terminar en movimiento muestra "Detente para buscar"; capturas 4–5 |
 
 Conclusión: **Valhalla calcula rutas reales del Atlántico dentro de Android sin Internet**
 (prueba de concepto 2 superada en emulador). El fallo de FTS5 confirma que el cambio a
@@ -106,6 +107,9 @@ FTS4 era necesario.
 | Instalación del SDK fallaba en GitHub | `yes \| sdkmanager` termina con SIGPIPE y `pipefail` lo trata como error | `set +o pipefail` solo en ese paso |
 | Geofabrik no responde desde GitHub (dos ejecuciones) | Corte o bloqueo de la fuente | Cadena de respaldo: Geofabrik → openstreetmap.fr → última copia en caché |
 | "Evitar peajes" no cambiaba la ruta | `use_tolls = 0` de Valhalla solo penaliza | `exclude_tolls`; si no hay ruta sin peaje, se calcula la normal |
+| Capturas: mapa inicial mostraba el mundo | Sin GPS la cámara quedaba en la vista por defecto | Sin GPS en la región se muestra la caja del Atlántico |
+| Capturas: "el prado" no daba El Prado primero; "Cra 54" daba cruces antes que la vía | El orden usaba importancia y no la coincidencia del nombre | `SearchRanking` (nombre exacto, prefijo, misma vía con nomenclatura); 4 pruebas |
+| Capturas: botones "Voz:", "Termi" cortados; vehículo tapado por el panel; ruta invisible al comparar | Márgenes y rellenos fijos en píxeles | Botones en dos líneas con poco relleno; márgenes proporcionales a la pantalla |
 | "Cra 54 # 72-80" no encontraba la esquina | Las vías principales de Barranquilla se llaman "Avenida Calle 72", "Avenida Carrera 46" y el lector no aceptaba el prefijo; además la Carrera 54 en OSM no llega a la Calle 72 | Lector acepta "Avenida Calle/Carrera"; si la esquina no existe, se ofrece la vía y se avisa |
 
 ## Decisiones técnicas tomadas en esta fase
