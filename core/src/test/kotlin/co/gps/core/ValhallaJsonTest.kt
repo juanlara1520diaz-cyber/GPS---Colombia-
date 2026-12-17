@@ -1,0 +1,62 @@
+package co.gps.core
+
+import co.gps.core.geo.LatLon
+import co.gps.core.route.ManeuverType
+import co.gps.core.route.RouteOptions
+import co.gps.core.route.RoutingException
+import co.gps.core.route.ValhallaJson
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class ValhallaJsonTest {
+    @Test fun `lee la ruta sintetica`() {
+        val routes = ValhallaJson.parseRoutes(TestRoutes.lRouteJson())
+        assertEquals(1, routes.size)
+        val r = routes[0]
+        assertEquals(17, r.shape.points.size)
+        assertEquals(1520.0, r.lengthM, 1e-6)
+        assertEquals(1520.0, r.shape.length, 15.0)
+        assertEquals(listOf(ManeuverType.START, ManeuverType.LEFT, ManeuverType.RIGHT, ManeuverType.DESTINATION), r.maneuvers.map { it.type })
+        assertEquals(listOf("Carrera 54"), r.maneuvers[1].streetNames)
+        assertFalse(r.hasToll)
+    }
+
+    @Test fun `la peticion pide moto, espanol y evita peajes`() {
+        val req = Json.parseToJsonElement(
+            ValhallaJson.routeRequest(listOf(LatLon(10.9, -74.8), LatLon(11.0, -74.9)), RouteOptions(avoidTolls = true)),
+        ).jsonObject
+        assertEquals("motorcycle", req["costing"]!!.jsonPrimitive.content)
+        assertEquals("es-ES", req["language"]!!.jsonPrimitive.content)
+        val moto = req["costing_options"]!!.jsonObject["motorcycle"]!!.jsonObject
+        assertEquals(0.0, moto["use_tolls"]!!.jsonPrimitive.content.toDouble())
+        assertEquals(2, req["locations"]!!.jsonArray.size)
+        assertEquals(2, req["alternates"]!!.jsonPrimitive.content.toInt())
+    }
+
+    @Test fun `con paradas no pide alternativas`() {
+        val req = ValhallaJson.routeRequest(listOf(LatLon(10.9, -74.8), LatLon(10.95, -74.85), LatLon(11.0, -74.9)), RouteOptions())
+        assertFalse(req.contains("alternates"))
+    }
+
+    @Test fun `un error de Valhalla se convierte en excepcion`() {
+        assertFailsWith<RoutingException> { ValhallaJson.parseRoutes("""{"error":"No path could be found"}""") }
+    }
+
+    @Test fun `une varios tramos sin repetir el punto de union`() {
+        val a = listOf(TestRoutes.offset(0.0, 0.0), TestRoutes.offset(100.0, 0.0))
+        val b = listOf(TestRoutes.offset(100.0, 0.0), TestRoutes.offset(200.0, 0.0))
+        val leg = { pts: List<LatLon>, t: Int -> """{"shape":"${TestRoutes.encode(pts)}","maneuvers":[{"type":1,"instruction":"x","length":0.1,"time":10,"begin_shape_index":0,"end_shape_index":1},{"type":$t,"instruction":"y","length":0,"time":0,"begin_shape_index":1,"end_shape_index":1}]}""" }
+        val json = """{"trip":{"legs":[${leg(a, 4)},${leg(b, 4)}],"summary":{"length":0.2,"time":20}}}"""
+        val r = ValhallaJson.parseRoutes(json)[0]
+        assertEquals(3, r.shape.points.size)
+        assertEquals(listOf(0, 1, 1, 2), r.maneuvers.map { it.beginShapeIndex })
+        assertTrue(r.maneuvers[1].type.isDestination)
+    }
+}

@@ -5,7 +5,8 @@
 # Versiones fijadas a propósito:
 # - Valhalla 3.9.2: la misma que trae valhalla-mobile 0.6.6, la librería que
 #   usará la app. Teselas y librería deben ser de la misma versión.
-# - Planetiler 0.11.2 (requiere Java 25).
+# - Planetiler 0.11.2 (requiere Java 25). Su versión va en TILER_RELEASE: Planetiler lee
+#   como opciones propias las variables de entorno que empiezan por PLANETILER_.
 name: build-maps
 
 on:
@@ -31,7 +32,7 @@ env:
   REGION_ISO: CO-ATL
   COUNTRY_PBF_URL: https://download.geofabrik.de/south-america/colombia-latest.osm.pbf
   VALHALLA_IMAGE: ghcr.io/valhalla/valhalla:3.9.2
-  PLANETILER_VERSION: v0.11.2
+  TILER_RELEASE: v0.11.2
 
 jobs:
   build:
@@ -76,7 +77,7 @@ jobs:
           osmium tags-filter work/colombia.osm.pbf "r/ISO3166-2=$REGION_ISO" -o work/boundary.osm.pbf
           python pipeline/scripts/pick_boundary.py work/boundary.osm.pbf --iso "$REGION_ISO" \
             --buffer-m 500 --out work/region.geojson --bbox-out work/region.bbox.json
-          osmium extract -p work/region.geojson work/colombia.osm.pbf -o work/$REGION.osm.pbf
+          osmium extract -s smart -p work/region.geojson work/colombia.osm.pbf -o work/$REGION.osm.pbf
           ls -lh work/$REGION.osm.pbf
 
       - name: Medir cobertura
@@ -118,7 +119,7 @@ jobs:
       - name: Teselas de mapa (Planetiler)
         run: |
           curl -fsSL --retry 5 -o work/planetiler.jar \
-            "https://github.com/onthegomap/planetiler/releases/download/$PLANETILER_VERSION/planetiler.jar"
+            "https://github.com/onthegomap/planetiler/releases/download/$TILER_RELEASE/planetiler.jar"
           java -Xmx6g -jar work/planetiler.jar \
             --osm-path=work/$REGION.osm.pbf \
             --output=dist/map-$REGION.pmtiles \
