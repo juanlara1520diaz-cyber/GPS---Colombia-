@@ -67,6 +67,8 @@ class OfflineEngineTest {
         assertTrue(routes.size >= 2, "esperaba al menos una alternativa")
         val noToll = router.route(listOf(LatLon(10.9639, -74.7964), LatLon(10.6318, -74.9216)), RouteOptions(avoidTolls = true, alternates = 0))
         println("Evitando peajes: ${noToll[0].lengthM} m, peaje: ${noToll[0].hasToll}")
+        assertTrue(!noToll[0].hasToll, "con 'evitar peajes' la ruta no debería pasar por peaje")
+        assertTrue(noToll[0].lengthM > routes[0].lengthM, "la ruta sin peaje es más larga")
     }
 
     @Test fun atributosDelMapaEnLaRuta() = runBlocking {

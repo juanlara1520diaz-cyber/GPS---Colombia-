@@ -36,6 +36,7 @@ class ValhallaJsonTest {
         assertEquals("es-ES", req["language"]!!.jsonPrimitive.content)
         val moto = req["costing_options"]!!.jsonObject["motorcycle"]!!.jsonObject
         assertEquals(0.0, moto["use_tolls"]!!.jsonPrimitive.content.toDouble())
+        assertEquals(true, moto["exclude_tolls"]!!.jsonPrimitive.content.toBoolean())
         assertEquals(2, req["locations"]!!.jsonArray.size)
         assertEquals(2, req["alternates"]!!.jsonPrimitive.content.toInt())
     }

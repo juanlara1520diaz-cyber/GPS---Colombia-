@@ -47,6 +47,9 @@ object ValhallaJson {
             putJsonObject("costing_options") {
                 putJsonObject(costing) {
                     put("use_tolls", if (options.avoidTolls) 0.0 else 0.5)
+                    // use_tolls solo penaliza; exclude_tolls los prohíbe. Comprobado con datos reales:
+                    // Barranquilla → Sabanalarga sigue pasando por el peaje con use_tolls = 0.
+                    if (options.avoidTolls) put("exclude_tolls", true)
                     // use_tracks: preferencia por trochas/destapadas (0 = evitarlas).
                     put("use_tracks", if (options.avoidUnpaved) 0.0 else 0.5)
                     if (options.shortest) put("shortest", true)

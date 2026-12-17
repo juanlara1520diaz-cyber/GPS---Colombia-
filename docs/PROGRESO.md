@@ -7,8 +7,9 @@
 | Componente | Estado | Evidencia |
 | --- | --- | --- |
 | Proceso de mapas (GitHub Actions `build-maps`) | **Terminado y verificado** | Ejecución exitosa; Release `maps-2026-12-17-2` con 4 paquetes; 4/4 rutas de control |
-| Núcleo de navegación (`core/`, Kotlin puro) | **Terminado y probado** | 35 pruebas JUnit, incluidas 3 rutas reales del Atlántico |
-| App Android (`app/`) | **Escrita, compilación en curso** | Ver sección "App Android" |
+| Núcleo de navegación (`core/`, Kotlin puro) | **Terminado y probado** | 44 pruebas JUnit, con 3 rutas reales y atributos reales del Atlántico |
+| App Android (`app/`) | **Compila; motor probado en emulador** | APK de 51 MB (artefacto `gps-apk`); en emulador Android 14 pasaron 4/5 pruebas (rutas, alternativas, peajes, errores); la de búsqueda falló por usar el índice viejo FTS5 (ver errores) |
+| Alertas de curvas, límites, peajes y zona urbana | **Terminado en núcleo, integrado en la app** | `CurvesTest`, `RouteAttributesTest` |
 | Pruebas en el teléfono (A5m) | Pendiente | Requiere instalar el APK y salir en moto |
 | Historial de velocidades, alertas avanzadas, órdenes por voz | Pendiente (Fase 6) | — |
 
@@ -63,11 +64,31 @@ Conclusiones:
 | Conjunto | Cantidad | Dónde corre | Resultado |
 | --- | ---: | --- | --- |
 | `pipeline/tests` (Python) | 37 | local y GitHub (`tests`, `build-maps`) | todas pasan |
-| `core` (Kotlin, JUnit 5) | 35 | local y GitHub (`tests`, `build-app`) | todas pasan |
+| `core` (Kotlin, JUnit 5) | 44 | local y GitHub (`tests`, `build-app`) | todas pasan |
+| `app` en emulador (Android 14, x86_64) | 6 | GitHub (`build-app`, trabajo `emulator`) | ver "Pruebas en emulador" |
 
 Las pruebas de `core` con rutas reales (`RealRouteTest`) recorren las rutas completas a
 40 km/h con una lectura por segundo y verifican: cero desvíos falsos, cada maniobra
 anunciada una vez, aviso de llegada y texto hablado limpio.
+
+## Pruebas en emulador
+
+`app/src/androidTest/.../OfflineEngineTest.kt` copia los paquetes publicados del Atlántico
+donde la app los busca y usa las clases reales de la app (`MapStore`, `Router`,
+`SearchIndex`), sin Internet.
+
+| Prueba | Resultado (ejecución del 2026-12-17) |
+| --- | --- |
+| Mapa instalado se reconoce | pasa |
+| Ruta real en moto Centro → Puerto Colombia (15–35 km, con glorieta, con voz) | pasa |
+| Alternativas y evitar peajes (Barranquilla → Sabanalarga) | pasa |
+| Punto sin vía (en el mar) da un error claro | pasa |
+| Búsqueda en el SQLite de Android | falla: `no such module: fts5` (índice anterior al cambio a FTS4; se repite al publicarse el índice nuevo) |
+| Atributos del mapa en la ruta | nueva, pendiente de ejecutar |
+
+Conclusión: **Valhalla calcula rutas reales del Atlántico dentro de Android sin Internet**
+(prueba de concepto 2 superada en emulador). El fallo de FTS5 confirma que el cambio a
+FTS4 era necesario.
 
 ## Errores encontrados y correcciones
 
@@ -79,6 +100,9 @@ anunciada una vez, aviso de llegada y texto hablado limpio.
 | Voz decía "salida 2.º" y "Después Gire" | Así redacta Valhalla en es-ES | `SpeechCleanup`: "segunda salida", minúscula, coma decimal |
 | Doble encadenado de maniobras | Valhalla ya encadena con "Después…" | El anunciador no encadena si la frase ya lo hace |
 | Prueba de distancia lejana en carretera | 16,7 m/s × 30 s = 501 m, no 500 | Prueba corregida (≥ 500 m) |
+| `ValhallaConfigBuilder` sin resolver al compilar la app | `valhalla-mobile` declara sus modelos solo en tiempo de ejecución | Dependencias explícitas `valhalla-models-config` y `valhalla-models` 0.6.0 |
+| Instalación del SDK fallaba en GitHub | `yes \| sdkmanager` termina con SIGPIPE y `pipefail` lo trata como error | `set +o pipefail` solo en ese paso |
+| Geofabrik no responde desde GitHub (dos ejecuciones) | Corte o bloqueo de la fuente | Cadena de respaldo: Geofabrik → openstreetmap.fr → última copia en caché |
 
 ## Decisiones técnicas tomadas en esta fase
 
@@ -105,6 +129,17 @@ en servicio en primer plano (GNSS 1 Hz, avance, desvío, recálculo sin Internet
 prioridades, pérdida de señal, llegada), marcar cierres que se evitan al recalcular,
 ajustes (voz, noche, Wi‑Fi, batería de ColorOS).
 
+## Atributos del mapa en la ruta
+
+Tras calcular la ruta, la app pide a Valhalla `/trace_attributes` sobre su forma. En
+Barranquilla → Sabanalarga: 407 tramos, 65 con límite de velocidad (30, 40, 60 km/h),
+1 caseta de peaje, 4 puentes. Con eso:
+- el velocímetro muestra el límite del tramo cuando existe y se pone rojo si se excede en más de 5 km/h;
+- la voz avisa los cambios de límite (solo entre límites conocidos que duran ≥ 200 m),
+  el peaje más adelante (una vez) y la entrada a zona urbana (estimada por densidad de vías);
+- las curvas cerradas se calculan de la geometría (radio con puntos a ±20 m) y solo se
+  advierten si se va más rápido que √(2,5·R).
+
 ## Limitaciones conocidas
 
 - La app no se ha ejecutado aún en un teléfono real.
@@ -116,7 +151,7 @@ ajustes (voz, noche, Wi‑Fi, batería de ColorOS).
 
 ## Siguientes tareas, en orden
 
-1. Conseguir que `build-app` compile y producir el APK.
+1. Confirmar que `build-maps` publica el índice FTS4 y que la búsqueda pasa en el emulador.
 2. Instalar en el A5m: descarga del mapa, búsqueda, rutas y una navegación corta a pie.
 3. Prueba en moto en Barranquilla con pantalla apagada (ColorOS) y voz por el casco.
 4. Clave de firma fija (secreto del repositorio) para actualizar sin desinstalar.

@@ -39,6 +39,15 @@ class Router(private val context: Context, private val maps: MapStore) {
 
     /** Calcula la ruta principal y, si se pidieron, las alternativas. */
     suspend fun route(stops: List<LatLon>, options: RouteOptions): List<Route> = withContext(Dispatchers.Default) {
+        try {
+            routeOnce(stops, options)
+        } catch (e: RoutingException) {
+            // Si no hay ningún camino sin peaje, se calcula el normal; la pantalla mostrará "Pasa por peaje".
+            if (options.avoidTolls) routeOnce(stops, options.copy(avoidTolls = false)) else throw e
+        }
+    }
+
+    private suspend fun routeOnce(stops: List<LatLon>, options: RouteOptions): List<Route> =
         lock.withLock {
             val request = ValhallaJson.routeRequest(stops, options)
             val raw = try {
@@ -48,7 +57,6 @@ class Router(private val context: Context, private val maps: MapStore) {
             }
             ValhallaJson.parseRoutes(raw)
         }
-    }
 
     /**
      * Atributos del mapa a lo largo de la ruta (límites de velocidad, peajes, densidad urbana).
