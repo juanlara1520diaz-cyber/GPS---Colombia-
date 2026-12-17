@@ -32,13 +32,8 @@ class OfflineEngineTest {
 
         /** Copia los paquetes de prueba donde la app los busca, como si se hubieran descargado. */
         @BeforeClass @JvmStatic fun install() {
-            val assets = InstrumentationRegistry.getInstrumentation().context.assets
-            val dir = File(target.filesDir, "maps/atlantico").apply { deleteRecursively(); mkdirs() }
-            mapOf("valhalla-atlantico.tar" to "valhalla.tar", "search-atlantico.sqlite" to "search.sqlite",
-                "map-atlantico.pmtiles" to "map.pmtiles", "manifest.json" to "manifest.json").forEach { (src, dst) ->
-                assets.open(src).use { i -> File(dir, dst).outputStream().use { o -> i.copyTo(o) } }
-            }
-            Manifest.parse(File(dir, "manifest.json").readText()) // el manifiesto publicado es válido
+            TestMaps.install()
+            Manifest.parse(File(target.filesDir, "maps/atlantico/manifest.json").readText()) // el manifiesto publicado es válido
             maps = MapStore(target)
         }
     }

@@ -45,6 +45,12 @@ class MapStore(private val context: Context) {
     /** Se incrementa cada vez que se instala una versión nueva (para reabrir motor y buscador). */
     val version = MutableStateFlow(0)
 
+    /** Vuelve a leer qué región hay instalada (p. ej. si los archivos se copiaron por fuera). */
+    fun reload() {
+        _installed.value = readInstalled()
+        version.value += 1
+    }
+
     private fun readInstalled(): Manifest? = runCatching {
         if (pmtiles.exists() && routingTar.exists() && searchDb.exists()) Manifest.parse(localManifest.readText()) else null
     }.getOrNull()

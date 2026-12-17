@@ -108,7 +108,13 @@ jobs:
           ram-size: 4096M
           disable-animations: true
           # Una sola línea: el runner ejecuta cada línea por separado. Siempre muestra la salida de las pruebas.
-          script: ./gradlew --no-daemon -PabiAll :app:connectedDebugAndroidTest; s=$?; adb logcat -d -s System.out:I | tail -n 80; exit $s
+          script: ./gradlew --no-daemon -PabiAll :app:connectedDebugAndroidTest; s=$?; adb logcat -d -s System.out:I | tail -n 80; mkdir -p shots; adb pull /sdcard/Download/ shots/ || true; exit $s
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-screenshots
+          path: shots/
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         if: always()
         with:
