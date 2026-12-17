@@ -31,6 +31,9 @@ enum class VoiceMode { ALL, ALERTS_ONLY, MUTE }
 class Announcer(private val route: Route) {
     private val spoken = HashSet<String>()
 
+    /** Curvas cerradas de la ruta (calculadas de su geometría al crear el anunciador). */
+    val curves = co.gps.core.nav.CurveDetector.detect(route)
+
     var mode = VoiceMode.ALL
 
     companion object {
@@ -58,6 +61,7 @@ class Announcer(private val route: Route) {
     fun update(progress: Progress, speedMps: Double?): List<Announcement> {
         if (mode == VoiceMode.MUTE) return emptyList()
         val out = ArrayList<Announcement>()
+        curveWarning(progress, speedMps)?.let(out::add)
         val v = maxOf(speedMps ?: 0.0, MIN_SPEED_MPS)
         val idx = progress.nextManeuverIndex
         val next = route.maneuvers[idx]
@@ -98,6 +102,22 @@ class Announcer(private val route: Route) {
             }
         }
         return out.sortedByDescending { it.priority }
+    }
+
+    /**
+     * Advertencia de curva: solo si se va más rápido que la velocidad prudente para su radio,
+     * con tiempo para frenar (~8 s antes, mínimo 80 m). Es un dato calculado de la geometría,
+     * por eso la frase dice "curva pronunciada" y no da cifras de velocidad.
+     */
+    private fun curveWarning(progress: Progress, speedMps: Double?): Announcement? {
+        val v = speedMps ?: return null
+        for ((i, c) in curves.withIndex()) {
+            val ahead = c.startM - progress.distanceAlongM
+            if (ahead < 0 || ahead > maxOf(v * 8.0, 80.0)) continue
+            if (v <= c.advisorySpeedMps + 1.5) continue
+            return emit("curve-$i", "Precaución, curva pronunciada a la ${c.direction}. Reduzca la velocidad.", Priority.SAFETY)
+        }
+        return null
     }
 
     /** Aviso de desvío (siempre, salvo silencio). */

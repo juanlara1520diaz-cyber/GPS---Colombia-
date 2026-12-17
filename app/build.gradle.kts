@@ -60,6 +60,9 @@ dependencies {
     implementation("org.maplibre.gl:android-sdk:13.8.0")
     // Valhalla 3.9.2 compilado para Android (MIT). Debe coincidir con la versión del flujo build-maps.
     implementation("io.github.rallista:valhalla-mobile:0.6.6")
+    // valhalla-mobile las trae solo en tiempo de ejecución; el código usa ValhallaConfigBuilder.
+    implementation("io.github.rallista:valhalla-models-config:0.6.0")
+    implementation("io.github.rallista:valhalla-models:0.6.0")
 
     implementation(platform("androidx.compose:compose-bom:2025.05.01"))
     implementation("androidx.compose.ui:ui")
