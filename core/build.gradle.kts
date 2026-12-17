@@ -2,6 +2,7 @@
 // de Valhalla, progreso sobre la ruta, detección de desvío, avisos de voz,
 // nomenclatura de direcciones y manifiesto de mapas.
 plugins {
+    `java-library`
     kotlin("jvm")
     kotlin("plugin.serialization")
 }
@@ -11,7 +12,7 @@ java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaV
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
 dependencies {
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
+    api("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     testImplementation(kotlin("test"))
     testImplementation("org.junit.jupiter:junit-jupiter:5.13.4")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

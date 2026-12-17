@@ -1,0 +1,555 @@
+package co.gps.app.ui
+
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import co.gps.app.GpsApplication
+import co.gps.app.nav.NavState
+import co.gps.app.nav.NavigationService
+import co.gps.app.search.Place
+import co.gps.app.voice.Speaker
+import co.gps.core.route.ManeuverType
+import co.gps.core.route.Route
+import co.gps.core.voice.SpokenText
+import co.gps.core.voice.VoiceMode
+import java.util.Calendar
+import kotlin.math.roundToInt
+
+/** Tamaño mínimo de los botones usados en marcha (Fase 4: 64 dp, usables con guantes). */
+private val BIG = 64.dp
+
+@Composable
+fun AppScreens(vm: AppViewModel, ui: UiState, nav: NavState, night: Boolean, hasLocation: Boolean) {
+    val context = LocalContext.current
+    val app = context.applicationContext as GpsApplication
+    var controller by remember { mutableStateOf<MapController?>(null) }
+    val installed = ui.installed
+
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        if (installed != null) {
+            MapHost(
+                pmtilesPath = app.maps.pmtiles.absolutePath,
+                night = night,
+                modifier = Modifier.fillMaxSize(),
+                onLongPress = { p ->
+                    if (ui.screen == Screen.HOME || ui.screen == Screen.SEARCH)
+                        vm.choose(Destination("Punto en el mapa", "%.5f, %.5f".format(p.lat, p.lon), p))
+                },
+                onReady = { controller = it },
+            )
+            MapSync(controller, ui, nav)
+            Text(
+                "© OpenStreetMap", fontSize = 10.sp, color = Color.DarkGray,
+                modifier = Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(4.dp)
+                    .background(Color(0x99FFFFFF)).padding(horizontal = 4.dp),
+            )
+        }
+
+        Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+            when {
+                !hasLocation -> Message("La app necesita permiso de ubicación precisa para navegar. Ábrelo en Ajustes de Android → Apps → GPS → Permisos.")
+                ui.screen == Screen.NAVIGATE || nav.active -> NavigateScreen(vm, nav)
+                installed == null || ui.screen == Screen.DOWNLOADS -> DownloadsScreen(vm, ui)
+                ui.screen == Screen.SEARCH -> SearchScreen(vm, ui)
+                ui.screen == Screen.ROUTES -> RoutesScreen(vm, ui)
+                ui.screen == Screen.SETTINGS -> SettingsScreen(vm)
+                ui.screen == Screen.FAVORITES -> FavoritesScreen(vm)
+                else -> HomeScreen(vm, ui, onRecenter = { ui.fix?.let { controller?.center(it.position) } })
+            }
+        }
+    }
+}
+
+/** Mantiene el mapa al día con el estado: posición, rutas y cámara. */
+@Composable
+private fun MapSync(c: MapController?, ui: UiState, nav: NavState) {
+    if (c == null) return
+    val me = nav.progress?.snapped ?: ui.fix?.position
+    LaunchedEffect(c, me) { c.setMe(me) }
+    LaunchedEffect(c, ui.routes, ui.selected, nav.route, nav.active) {
+        if (nav.active) c.setRoutes(nav.route)
+        else if (ui.screen == Screen.ROUTES && ui.routes.isNotEmpty()) {
+            c.setRoutes(ui.routes[ui.selected], ui.routes.filterIndexed { i, _ -> i != ui.selected })
+            c.showRoutes(ui.routes, 160)
+        } else c.setRoutes(null)
+    }
+    LaunchedEffect(c, nav.progress) {
+        val p = nav.progress ?: return@LaunchedEffect
+        if (nav.active) c.follow(p.snapped, nav.fix?.bearingDeg ?: p.routeBearing)
+    }
+    var centered by remember { mutableStateOf(false) }
+    LaunchedEffect(c, ui.fix != null) {
+        if (!centered && !nav.active) ui.fix?.let { c.center(it.position); centered = true }
+    }
+}
+
+@Composable
+private fun Message(text: String) {
+    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        Surface(shape = RoundedCornerShape(16.dp), tonalElevation = 4.dp) {
+            Text(text, Modifier.padding(20.dp), fontSize = 18.sp)
+        }
+    }
+}
+
+@Composable
+private fun Panel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Surface(modifier, shape = RoundedCornerShape(20.dp), tonalElevation = 6.dp, shadowElevation = 6.dp) { content() }
+}
+
+@Composable
+private fun BigButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    Button(onClick, modifier.height(BIG), enabled = enabled, shape = RoundedCornerShape(16.dp)) {
+        Text(text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+}
+
+// ---------------------------------------------------------------- Inicio
+
+@Composable
+private fun HomeScreen(vm: AppViewModel, ui: UiState, onRecenter: () -> Unit) {
+    val home = vm.places.home
+    val work = vm.places.work
+    Column(Modifier.fillMaxSize().padding(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Panel(Modifier.weight(1f).height(BIG).clickable(enabled = !ui.moving) { vm.go(Screen.SEARCH) }) {
+                Box(Modifier.padding(horizontal = 20.dp), contentAlignment = Alignment.CenterStart) {
+                    Text(if (ui.moving) "Detente para buscar" else "¿A dónde vas?", fontSize = 20.sp)
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Panel(Modifier.size(BIG).clickable { vm.go(Screen.SETTINGS) }) {
+                Box(contentAlignment = Alignment.Center) { Text("☰", fontSize = 26.sp) }
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+            Panel(Modifier.size(BIG).clickable(onClick = onRecenter)) {
+                Box(contentAlignment = Alignment.Center) { Text("◎", fontSize = 28.sp) }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        if (ui.fix == null) {
+            Panel(Modifier.fillMaxWidth()) { Text("Buscando satélites… sal a un lugar despejado.", Modifier.padding(16.dp)) }
+            Spacer(Modifier.height(8.dp))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BigButton(if (home != null) "Casa" else "Casa (sin guardar)", Modifier.weight(1f), enabled = home != null) {
+                home?.let(vm::choose)
+            }
+            BigButton(if (work != null) "Trabajo" else "Trabajo (sin guardar)", Modifier.weight(1f), enabled = work != null) {
+                work?.let(vm::choose)
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+// ---------------------------------------------------------------- Búsqueda
+
+private val CATEGORIES = listOf(
+    "gasolinera" to "Gasolinera", "taller_motos" to "Taller de motos", "parqueadero" to "Parqueadero",
+    "hospital" to "Hospital", "cajero" to "Cajero",
+)
+
+@Composable
+private fun SearchScreen(vm: AppViewModel, ui: UiState) {
+    var saving by remember { mutableStateOf<Place?>(null) }
+    Panel(Modifier.fillMaxSize().padding(8.dp)) {
+        Column(Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton({ vm.back() }) { Text("←", fontSize = 24.sp) }
+                OutlinedTextField(
+                    value = ui.query, onValueChange = vm::onQuery, enabled = !ui.moving, singleLine = true,
+                    modifier = Modifier.weight(1f),
+                    placeholder = { Text(if (ui.moving) "Detente para escribir" else "Lugar, barrio o \"Cra 54 # 72-80\"") },
+                )
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CATEGORIES.forEach { (kind, label) -> OutlinedButton({ vm.searchCategory(kind, label) }) { Text(label) } }
+            }
+            ui.searchNote?.let { Text(it, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(4.dp)) }
+            val showSaved = ui.query.isBlank()
+            LazyColumn(Modifier.fillMaxWidth()) {
+                if (showSaved) {
+                    val saved = listOfNotNull(vm.places.home, vm.places.work) + vm.places.favorites
+                    if (saved.isNotEmpty()) item { Section("Favoritos") }
+                    items(saved) { p -> ResultRow(p.name, p.detail, null) { vm.choose(p) } }
+                    if (vm.places.recents.isNotEmpty()) item { Section("Recientes") }
+                    items(vm.places.recents) { p -> ResultRow(p.name, p.detail, null) { vm.choose(p) } }
+                    if (saved.isEmpty() && vm.places.recents.isEmpty()) item {
+                        Text("Guarda Casa y Trabajo para ir con un toque: busca el lugar y mantén presionado el resultado.", Modifier.padding(12.dp))
+                    }
+                } else {
+                    items(ui.results) { p ->
+                        ResultRow(p.name, p.detail, p.distanceM, onLong = { saving = p }) { vm.choose(p) }
+                    }
+                    if (ui.results.isEmpty()) item {
+                        Text("Sin resultados. Prueba con el barrio, una intersección (\"Calle 72 con 54\") o mantén presionado el mapa.", Modifier.padding(12.dp))
+                    }
+                }
+            }
+        }
+    }
+    saving?.let { p ->
+        Box(Modifier.fillMaxSize().background(Color(0x88000000)).clickable { saving = null }, contentAlignment = Alignment.Center) {
+            Panel(Modifier.padding(24.dp)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Guardar \"${p.name}\"", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    BigButton("Como Casa", Modifier.fillMaxWidth()) { vm.saveAs("home", p); saving = null }
+                    BigButton("Como Trabajo", Modifier.fillMaxWidth()) { vm.saveAs("work", p); saving = null }
+                    BigButton("En favoritos", Modifier.fillMaxWidth()) { vm.saveAs("fav", p); saving = null }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Section(title: String) =
+    Text(title, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ResultRow(name: String, detail: String, distanceM: Double?, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth()
+            .combinedClickable(onClick = onClick, onLongClick = onLong)
+            .padding(vertical = 12.dp, horizontal = 4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            distanceM?.let { Text(SpokenText.distanceShort(it), color = MaterialTheme.colorScheme.secondary) }
+        }
+        if (detail.isNotBlank()) Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    HorizontalDivider()
+}
+
+// ---------------------------------------------------------------- Rutas
+
+@Composable
+private fun RoutesScreen(vm: AppViewModel, ui: UiState) {
+    Column(Modifier.fillMaxSize().padding(8.dp)) {
+        Panel(Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton({ vm.back() }) { Text("←", fontSize = 24.sp) }
+                Column(Modifier.weight(1f)) {
+                    Text(ui.destination?.name ?: "", fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(ui.destination?.detail ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Panel(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Evitar peajes", Modifier.weight(1f))
+                    Switch(ui.options.avoidTolls, { vm.setOptions(ui.options.copy(avoidTolls = it)) })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Evitar destapadas", Modifier.weight(1f))
+                    Switch(ui.options.avoidUnpaved, { vm.setOptions(ui.options.copy(avoidUnpaved = it)) })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Ruta más corta (en vez de más rápida)", Modifier.weight(1f))
+                    Switch(ui.options.shortest, { vm.setOptions(ui.options.copy(shortest = it)) })
+                }
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                when {
+                    ui.routing -> Text("Calculando rutas sin Internet…", Modifier.padding(8.dp))
+                    ui.routeError != null -> {
+                        Text(ui.routeError, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp))
+                        OutlinedButton({ vm.computeRoutes() }) { Text("Reintentar") }
+                    }
+                    else -> {
+                        ui.routes.forEachIndexed { i, r -> RouteCard(r, i == ui.selected, i) { vm.select(i) } }
+                        Spacer(Modifier.height(8.dp))
+                        BigButton("Iniciar", Modifier.fillMaxWidth(), enabled = ui.routes.isNotEmpty()) { vm.startNavigation() }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RouteCard(r: Route, selected: Boolean, index: Int, onClick: () -> Unit) {
+    val border = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp).border(if (selected) 3.dp else 1.dp, border, RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick).padding(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(SpokenText.duration(r.durationS), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text("  sin tráfico", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.weight(1f))
+            Text(SpokenText.distanceShort(r.lengthM), fontSize = 18.sp)
+        }
+        val notes = buildList {
+            if (index == 0) add("Recomendada")
+            add(if (r.hasHighway) "Por vías principales" else "Por vías urbanas")
+            if (r.hasToll) add("Pasa por peaje")
+            if (r.hasUnpaved) add("Tiene tramos destapados")
+        }
+        Text(notes.joinToString(" · "), color = if (r.hasUnpaved) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+        val via = r.maneuvers.filter { it.lengthM > 2000 }.flatMap { it.streetNames }.distinct().take(2)
+        if (via.isNotEmpty()) Text("Por " + via.joinToString(" y "), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+// ---------------------------------------------------------------- Navegación
+
+private fun arrow(t: ManeuverType): String = when (t) {
+    ManeuverType.LEFT, ManeuverType.SHARP_LEFT -> "↰"
+    ManeuverType.RIGHT, ManeuverType.SHARP_RIGHT -> "↱"
+    ManeuverType.SLIGHT_LEFT, ManeuverType.RAMP_LEFT, ManeuverType.EXIT_LEFT, ManeuverType.STAY_LEFT, ManeuverType.MERGE_LEFT -> "↖"
+    ManeuverType.SLIGHT_RIGHT, ManeuverType.RAMP_RIGHT, ManeuverType.EXIT_RIGHT, ManeuverType.STAY_RIGHT, ManeuverType.MERGE_RIGHT -> "↗"
+    ManeuverType.UTURN_LEFT, ManeuverType.UTURN_RIGHT -> "↶"
+    ManeuverType.ROUNDABOUT_ENTER, ManeuverType.ROUNDABOUT_EXIT -> "⟳"
+    ManeuverType.DESTINATION, ManeuverType.DESTINATION_LEFT, ManeuverType.DESTINATION_RIGHT -> "⚑"
+    else -> "↑"
+}
+
+@Composable
+private fun NavigateScreen(vm: AppViewModel, nav: NavState) {
+    val route = nav.route
+    val p = nav.progress
+    Column(Modifier.fillMaxSize().padding(8.dp)) {
+        // 1. Próxima maniobra
+        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.primaryContainer, shadowElevation = 6.dp) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (route != null && p != null) {
+                    val m = route.maneuvers[p.nextManeuverIndex]
+                    Text(arrow(m.type), fontSize = 56.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.width(16.dp))
+                    Column {
+                        Text(SpokenText.distanceShort(p.distanceToNextManeuverM), fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                        Text(m.streetNames.firstOrNull() ?: m.instruction, fontSize = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                } else Text(if (nav.arrived) "Llegaste" else "Buscando señal GPS…", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        // 2. Maniobra siguiente, solo si está muy cerca
+        if (route != null && p != null) {
+            val m = route.maneuvers[p.nextManeuverIndex]
+            val after = route.maneuvers.getOrNull(p.nextManeuverIndex + 1)
+            if (after != null && m.lengthM < 150 && !after.type.isPassive) {
+                Surface(Modifier.padding(top = 4.dp), shape = RoundedCornerShape(12.dp), tonalElevation = 4.dp) {
+                    Text("Luego ${arrow(after.type)} ${after.streetNames.firstOrNull() ?: after.instruction}", Modifier.padding(10.dp), fontSize = 16.sp)
+                }
+            }
+        }
+        when {
+            nav.rerouting -> Banner("Calculando una nueva ruta…")
+            nav.gpsWeak -> Banner("Señal GPS débil: posición estimada")
+            nav.error != null -> Banner(nav.error)
+            nav.arrived -> Banner("Llegaste a tu destino")
+        }
+        Spacer(Modifier.weight(1f))
+        // 4. Velocidad
+        val kmh = ((nav.fix?.speedMps ?: 0.0) * 3.6).roundToInt()
+        Box(Modifier.size(80.dp).background(MaterialTheme.colorScheme.surface, CircleShape).border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("$kmh", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                Text("km/h", fontSize = 11.sp)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        // 5. Llegada y 6. botones
+        Panel(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp)) {
+                if (p != null) {
+                    val eta = Calendar.getInstance().apply { add(Calendar.SECOND, p.durationRemainingS.toInt()) }
+                    Text(SpokenText.clock(eta.get(Calendar.HOUR_OF_DAY), eta.get(Calendar.MINUTE)), fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                    Text("${SpokenText.duration(p.durationRemainingS)} · ${SpokenText.distanceShort(p.distanceRemainingM)} · sin tráfico", fontSize = 16.sp)
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val voiceLabel = when (nav.voiceMode) { VoiceMode.ALL -> "Voz: todo"; VoiceMode.ALERTS_ONLY -> "Voz: alertas"; VoiceMode.MUTE -> "Voz: no" }
+                    OutlinedButton({
+                        val next = VoiceMode.entries[(nav.voiceMode.ordinal + 1) % VoiceMode.entries.size]
+                        NavigationService.setVoiceMode(next); vm.settings.voiceMode = next
+                    }, Modifier.weight(1f).height(BIG)) { Text(voiceLabel, maxLines = 1) }
+                    OutlinedButton({ NavigationService.reportClosure() }, Modifier.weight(1f).height(BIG)) {
+                        Text(if (nav.closures.isEmpty()) "Cierre aquí" else "Cierres: ${nav.closures.size}", maxLines = 1)
+                    }
+                    Button({ vm.stopNavigation() }, Modifier.weight(1f).height(BIG)) { Text("Terminar", maxLines = 1) }
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun Banner(text: String) {
+    Surface(Modifier.fillMaxWidth().padding(top = 6.dp), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.tertiaryContainer) {
+        Text(text, Modifier.padding(12.dp), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+// ---------------------------------------------------------------- Mapas descargados
+
+@Composable
+private fun DownloadsScreen(vm: AppViewModel, ui: UiState) {
+    val app = LocalContext.current.applicationContext as GpsApplication
+    Box(Modifier.fillMaxSize().padding(12.dp), contentAlignment = Alignment.Center) {
+        Panel(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Mapas descargados", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                val m = ui.installed
+                if (m == null) {
+                    Text("Para navegar sin Internet necesitas el mapa del Atlántico (unos 40 MB). Descárgalo una vez con Wi‑Fi.")
+                } else {
+                    Text("Atlántico · datos de OpenStreetMap del ${m.osm_data_date}")
+                    Text("${app.maps.installedBytes() / 1_000_000} MB en el teléfono")
+                }
+                ui.downloadProgress?.let { (done, total) ->
+                    LinearProgressIndicator(progress = { if (total > 0) done.toFloat() / total else 0f }, modifier = Modifier.fillMaxWidth())
+                    Text("${done / 1_000_000} de ${total / 1_000_000} MB")
+                }
+                ui.downloadMessage?.let { Text(it) }
+                BigButton(if (m == null) "Descargar Atlántico" else "Buscar actualización", Modifier.fillMaxWidth(), enabled = ui.downloadProgress == null) { vm.download() }
+                if (m != null) Row {
+                    TextButton({ vm.go(Screen.HOME) }) { Text("Volver al mapa") }
+                    Spacer(Modifier.weight(1f))
+                    TextButton({ vm.deleteMap() }) { Text("Borrar mapa", color = MaterialTheme.colorScheme.error) }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Ajustes y favoritos
+
+@Composable
+private fun SettingsScreen(vm: AppViewModel) {
+    val context = LocalContext.current
+    val s = vm.settings
+    var tick by remember { mutableStateOf(0) }
+    var speaker by remember { mutableStateOf<Speaker?>(null) }
+    Panel(Modifier.fillMaxSize().padding(8.dp)) {
+        Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton({ vm.back() }) { Text("←", fontSize = 24.sp) }
+                Text("Ajustes", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            }
+            key(tick) {
+                SettingSwitch("Descargar mapas solo con Wi‑Fi", s.wifiOnly) { s.wifiOnly = it; tick++ }
+                SettingSwitch("Pantalla encendida al navegar", s.keepScreenOn) { s.keepScreenOn = it; tick++ }
+                Text("Modo noche: " + when (s.nightMode) { "on" -> "siempre"; "off" -> "nunca"; else -> "automático (6 p. m. a 6 a. m.)" })
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("auto" to "Auto", "on" to "Siempre", "off" to "Nunca").forEach { (k, l) ->
+                        OutlinedButton({ s.nightMode = k; tick++ }) { Text(l) }
+                    }
+                }
+                Text("Voz al navegar: " + when (s.voiceMode) { VoiceMode.ALL -> "todas las indicaciones"; VoiceMode.ALERTS_ONLY -> "solo alertas y maniobras cercanas"; VoiceMode.MUTE -> "silencio" })
+            }
+            OutlinedButton({
+                val sp = speaker ?: Speaker(context).also { speaker = it }
+                sp.say("En 300 metros, gire a la derecha hacia la Calle 72.")
+            }, Modifier.fillMaxWidth()) { Text("Probar la voz") }
+            speaker?.let { if (it.ready == false) Text("No hay voz en español instalada. Descárgala en Ajustes de Android → Texto a voz.", color = MaterialTheme.colorScheme.error) }
+            HorizontalDivider()
+            Text("Para que la voz siga con la pantalla apagada (ColorOS)", fontWeight = FontWeight.Bold)
+            Text("1. Quita la optimización de batería para GPS. 2. En los datos de la app, activa \"Permitir actividad en segundo plano\".")
+            OutlinedButton({
+                context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")))
+            }, Modifier.fillMaxWidth()) { Text("Quitar optimización de batería") }
+            OutlinedButton({
+                context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
+            }, Modifier.fillMaxWidth()) { Text("Abrir datos de la app") }
+            HorizontalDivider()
+            OutlinedButton({ vm.go(Screen.FAVORITES) }, Modifier.fillMaxWidth()) { Text("Favoritos e historial") }
+            OutlinedButton({ vm.go(Screen.DOWNLOADS) }, Modifier.fillMaxWidth()) { Text("Mapas descargados") }
+            HorizontalDivider()
+            Text("Privacidad: la app no envía tu ubicación a ningún servidor. Solo usa Internet para descargar el mapa.", fontSize = 14.sp)
+            Text("Mapa © colaboradores de OpenStreetMap (ODbL). Rutas: Valhalla. Mapa: MapLibre.", fontSize = 14.sp)
+        }
+    }
+}
+
+@Composable
+private fun key(k: Int, content: @Composable () -> Unit) = androidx.compose.runtime.key(k) { content() }
+
+@Composable
+private fun SettingSwitch(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f))
+        Switch(value, onChange)
+    }
+}
+
+@Composable
+private fun FavoritesScreen(vm: AppViewModel) {
+    var tick by remember { mutableStateOf(0) }
+    Panel(Modifier.fillMaxSize().padding(8.dp)) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton({ vm.back() }) { Text("←", fontSize = 24.sp) }
+                Text("Favoritos e historial", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            }
+            key(tick) {
+                LazyColumn(Modifier.weight(1f)) {
+                    val saved = listOfNotNull(vm.places.home, vm.places.work) + vm.places.favorites
+                    item { Section("Favoritos") }
+                    items(saved) { p -> ResultRow(p.name, p.detail, null, onLong = { vm.places.removeFavorite(p); tick++ }) { vm.choose(p) } }
+                    item { Section("Destinos recientes") }
+                    itemsIndexed(vm.places.recents) { _, p -> ResultRow(p.name, p.detail, null) { vm.choose(p) } }
+                }
+            }
+            OutlinedButton({ vm.places.clearHistory(); tick++ }, Modifier.fillMaxWidth()) { Text("Borrar destinos recientes") }
+        }
+    }
+}

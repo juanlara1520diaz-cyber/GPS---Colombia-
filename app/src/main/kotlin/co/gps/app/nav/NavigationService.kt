@@ -1,0 +1,232 @@
+package co.gps.app.nav
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.PowerManager
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.lifecycle.LifecycleService
+import androidx.lifecycle.lifecycleScope
+import co.gps.app.GpsApplication
+import co.gps.app.R
+import co.gps.app.location.GnssLocation
+import co.gps.app.ui.MainActivity
+import co.gps.app.voice.Speaker
+import co.gps.core.geo.LatLon
+import co.gps.core.nav.ARRIVAL_RADIUS_M
+import co.gps.core.nav.DeviationDetector
+import co.gps.core.nav.Fix
+import co.gps.core.nav.Progress
+import co.gps.core.nav.RouteTracker
+import co.gps.core.route.Route
+import co.gps.core.route.RouteOptions
+import co.gps.core.voice.Announcer
+import co.gps.core.voice.SpokenText
+import co.gps.core.voice.VoiceMode
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/** Lo que la pantalla de navegación muestra. */
+data class NavState(
+    val active: Boolean = false,
+    val route: Route? = null,
+    val progress: Progress? = null,
+    val fix: Fix? = null,
+    val rerouting: Boolean = false,
+    val arrived: Boolean = false,
+    /** Sin posición válida desde hace más de 5 s. */
+    val gpsWeak: Boolean = false,
+    val voiceMode: VoiceMode = VoiceMode.ALL,
+    val error: String? = null,
+    /** Puntos marcados por el usuario como cerrados en este viaje: el recálculo los evita. */
+    val closures: List<LatLon> = emptyList(),
+)
+
+/**
+ * Servicio en primer plano que navega: lee el GNSS, sigue la ruta, habla y recalcula.
+ * Sigue funcionando con la pantalla apagada o con otra app delante (notificación fija).
+ */
+class NavigationService : LifecycleService() {
+
+    companion object {
+        private val _state = MutableStateFlow(NavState())
+        val state: StateFlow<NavState> = _state
+
+        private var pendingRoute: Route? = null
+        private var pendingOptions = RouteOptions()
+
+        private const val CHANNEL = "navegacion"
+        private const val NOTIFICATION_ID = 72
+
+        fun start(context: Context, route: Route, options: RouteOptions) {
+            pendingRoute = route
+            pendingOptions = options.copy(alternates = 0)
+            context.startForegroundService(Intent(context, NavigationService::class.java))
+        }
+
+        fun stop(context: Context) {
+            context.stopService(Intent(context, NavigationService::class.java))
+        }
+
+        fun setVoiceMode(mode: VoiceMode) = _state.update { it.copy(voiceMode = mode) }
+
+        /** Marca un cierre en la posición actual; se evitará en los recálculos de este viaje. */
+        fun reportClosure() = _state.update { s -> s.fix?.let { s.copy(closures = s.closures + it.position) } ?: s }
+    }
+
+    private lateinit var speaker: Speaker
+    private lateinit var gnss: GnssLocation
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var tracker: RouteTracker? = null
+    private var announcer: Announcer? = null
+    private val deviation = DeviationDetector()
+    private var lastFixAt = 0L
+    private var rerouteJob: Job? = null
+    private var lastNotified = ""
+
+    private val app get() = application as GpsApplication
+
+    override fun onCreate() {
+        super.onCreate()
+        speaker = Speaker(this)
+        gnss = GnssLocation(this)
+        createChannel()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        super.onStartCommand(intent, flags, startId)
+        val route = pendingRoute ?: run { stopSelf(); return START_NOT_STICKY }
+        ServiceCompat.startForeground(
+            this, NOTIFICATION_ID, notification("Iniciando navegación", ""),
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION,
+        )
+        wakeLock = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "gps:navegacion")
+            .apply { acquire(6 * 60 * 60 * 1000L) }
+        val mode = app.settings.voiceMode
+        _state.value = NavState(active = true, route = route, voiceMode = mode)
+        begin(route, announceStart = true)
+        lifecycleScope.launch { gnss.fixes().collect { onFix(it) } }
+        lifecycleScope.launch { watchdog() }
+        speaker.volume = 1f
+        return START_NOT_STICKY
+    }
+
+    private fun begin(route: Route, announceStart: Boolean) {
+        tracker = RouteTracker(route)
+        announcer = Announcer(route).apply { mode = _state.value.voiceMode }
+        deviation.reset()
+        if (announceStart) lifecycleScope.launch {
+            // La voz tarda un momento en arrancar.
+            repeat(20) { if (speaker.ready == null) delay(150) }
+            announcer?.start()?.let(speaker::speak)
+        }
+    }
+
+    private fun onFix(fix: Fix) {
+        lastFixAt = System.currentTimeMillis()
+        val s = _state.value
+        if (!s.active || s.arrived) { _state.value = s.copy(fix = fix, gpsWeak = false); return }
+        val route = s.route ?: return
+        val t = tracker ?: return
+        val a = announcer ?: return
+        a.mode = s.voiceMode
+
+        val progress = t.update(fix)
+        _state.value = s.copy(progress = progress, fix = fix, gpsWeak = false)
+
+        val atEnd = progress.nextManeuverIndex == route.maneuvers.lastIndex &&
+            progress.distanceRemainingM <= ARRIVAL_RADIUS_M
+        a.update(progress, fix.speedMps).forEach(speaker::speak)
+        if (atEnd) { arrive(); return }
+
+        if (!s.rerouting && deviation.update(fix, progress)) reroute(fix)
+        updateNotification(route, progress)
+    }
+
+    private fun reroute(fix: Fix) {
+        val s = _state.value
+        val dest = s.route?.stops?.lastOrNull() ?: s.route?.shape?.points?.last() ?: return
+        announcer?.offRoute()?.let(speaker::speak)
+        _state.value = s.copy(rerouting = true)
+        rerouteJob = lifecycleScope.launch {
+            try {
+                val routes = app.router.route(listOf(fix.position, dest), pendingOptions.copy(excluded = s.closures))
+                _state.update { it.copy(route = routes.first(), rerouting = false, error = null) }
+                begin(routes.first(), announceStart = true)
+            } catch (e: Exception) {
+                _state.update { it.copy(rerouting = false, error = e.message) }
+            }
+        }
+    }
+
+    private fun arrive() {
+        _state.update { it.copy(arrived = true) }
+        lifecycleScope.launch {
+            delay(15_000)
+            stopSelf()
+        }
+    }
+
+    /** Detecta pérdida de señal (túneles, edificios). */
+    private suspend fun watchdog() {
+        while (lifecycleScope.isActive) {
+            delay(1000)
+            val weak = lastFixAt != 0L && System.currentTimeMillis() - lastFixAt > 5000
+            if (weak != _state.value.gpsWeak) _state.update { it.copy(gpsWeak = weak) }
+        }
+    }
+
+    private fun createChannel() {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL, "Navegación", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Próxima maniobra mientras navegas"
+            },
+        )
+    }
+
+    private fun notification(title: String, text: String): Notification {
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+        return NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_app)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(open)
+            .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
+            .build()
+    }
+
+    private fun updateNotification(route: Route, p: Progress) {
+        val m = route.maneuvers[p.nextManeuverIndex]
+        val title = "${SpokenText.distanceShort(p.distanceToNextManeuverM)} · ${m.instruction}"
+        val text = "Faltan ${SpokenText.distanceShort(p.distanceRemainingM)} · ${SpokenText.duration(p.durationRemainingS)} sin tráfico"
+        val key = title.substringBefore(" ·") + m.instruction + text
+        if (key == lastNotified) return
+        lastNotified = key
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(title, text))
+    }
+
+    override fun onDestroy() {
+        rerouteJob?.cancel()
+        speaker.shutdown()
+        wakeLock?.let { if (it.isHeld) it.release() }
+        _state.value = NavState(voiceMode = _state.value.voiceMode)
+        super.onDestroy()
+    }
+}

@@ -94,7 +94,7 @@ object MapStyle {
             "minzoom" to 14,
             "layout" to obj(
                 "symbol-placement" to "line", "text-field" to arr("get", "name"),
-                "text-font" to arr("Open Sans Regular"), "text-size" to widthStops(14 to 12.0, 18 to 16.0),
+                "text-font" to arr("OpenSansRegular"), "text-size" to widthStops(14 to 12.0, 18 to 16.0),
             ),
             "paint" to obj("text-color" to p.text, "text-halo-color" to p.textHalo, "text-halo-width" to 2),
         ))
@@ -102,7 +102,7 @@ object MapStyle {
             "id" to "place-label", "type" to "symbol", "source" to "omt", "source-layer" to "place",
             "filter" to arr("in", "class", "city", "town", "village", "suburb", "neighbourhood"),
             "layout" to obj(
-                "text-field" to arr("get", "name"), "text-font" to arr("Open Sans Bold"),
+                "text-field" to arr("get", "name"), "text-font" to arr("OpenSansBold"),
                 "text-size" to obj("stops" to JsonArray(listOf(arr(8, 12), arr(14, 16)))),
             ),
             "paint" to obj("text-color" to p.text, "text-halo-color" to p.textHalo, "text-halo-width" to 2),

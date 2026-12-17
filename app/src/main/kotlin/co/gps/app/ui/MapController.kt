@@ -1,0 +1,67 @@
+package co.gps.app.ui
+
+import co.gps.core.geo.LatLon
+import co.gps.core.route.Route
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.sources.GeoJsonSource
+
+/** Dibuja la ruta y la posición sobre el mapa y mueve la cámara. */
+class MapController(val map: MapLibreMap, private val style: Style) {
+
+    private fun source(id: String) = style.getSourceAs<GeoJsonSource>(id)
+
+    fun setMe(p: LatLon?) {
+        source("me")?.setGeoJson(
+            if (p == null) EMPTY
+            else """{"type":"Feature","properties":{},"geometry":{"type":"Point","coordinates":[${p.lon},${p.lat}]}}""",
+        )
+    }
+
+    fun setRoutes(main: Route?, alternatives: List<Route> = emptyList()) {
+        source("route")?.setGeoJson(main?.let { line(it) } ?: EMPTY)
+        source("route-alt")?.setGeoJson(
+            if (alternatives.isEmpty()) EMPTY
+            else """{"type":"FeatureCollection","features":[${alternatives.joinToString(",") { line(it) }}]}""",
+        )
+    }
+
+    fun showRoutes(routes: List<Route>, padding: Int) {
+        val pts = routes.flatMap { it.shape.points }
+        if (pts.size < 2) return
+        val b = LatLngBounds.Builder()
+        pts.forEach { b.include(LatLng(it.lat, it.lon)) }
+        map.animateCamera(CameraUpdateFactory.newLatLngBounds(b.build(), padding), 600)
+    }
+
+    /** Vista de conducción: centrada adelante del vehículo, girada según el rumbo e inclinada. */
+    fun follow(p: LatLon, bearing: Double, tilt: Double = 50.0, zoom: Double = 16.5) {
+        val pos = CameraPosition.Builder()
+            .target(LatLng(p.lat, p.lon))
+            .bearing(bearing)
+            .tilt(tilt)
+            .zoom(zoom)
+            .padding(0.0, 600.0, 0.0, 0.0) // el vehículo queda en el tercio inferior
+            .build()
+        map.animateCamera(CameraUpdateFactory.newCameraPosition(pos), 900)
+    }
+
+    fun center(p: LatLon, zoom: Double = 15.0) {
+        val pos = CameraPosition.Builder().target(LatLng(p.lat, p.lon)).zoom(zoom).bearing(0.0).tilt(0.0)
+            .padding(0.0, 0.0, 0.0, 0.0).build()
+        map.animateCamera(CameraUpdateFactory.newCameraPosition(pos), 600)
+    }
+
+    private fun line(r: Route): String =
+        """{"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":[${
+            r.shape.points.joinToString(",") { "[${it.lon},${it.lat}]" }
+        }]}}"""
+
+    companion object {
+        const val EMPTY = """{"type":"FeatureCollection","features":[]}"""
+    }
+}
