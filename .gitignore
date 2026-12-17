@@ -1,0 +1,20 @@
+# Datos generados por el proceso de mapas
+work/
+dist/
+*.osm.pbf
+*.pmtiles
+*.tar
+# Python
+__pycache__/
+.pytest_cache/
+.venv/
+venv/
+# Android / Gradle
+.gradle/
+build/
+local.properties
+*.apk
+*.aab
+*.keystore
+*.jks
+.idea/

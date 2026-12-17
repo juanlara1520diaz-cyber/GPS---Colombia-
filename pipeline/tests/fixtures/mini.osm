@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Datos sintéticos para pruebas: una "Barranquilla" cuadrada con dos calles que se cruzan. -->
+<osm version="0.6" generator="gps-colombia-tests">
+  <node id="1" lat="10.95" lon="-74.85" version="1" timestamp="2026-12-01T00:00:00Z"/>
+  <node id="2" lat="10.95" lon="-74.75" version="1" timestamp="2026-12-01T00:00:00Z"/>
+  <node id="3" lat="11.05" lon="-74.75" version="1" timestamp="2026-12-01T00:00:00Z"/>
+  <node id="4" lat="11.05" lon="-74.85" version="1" timestamp="2026-12-01T00:00:00Z"/>
+  <node id="10" lat="10.99" lon="-74.82" version="1" timestamp="2026-12-01T00:00:00Z"/>
+  <node id="11" lat="10.99" lon="-74.80" version="1" timestamp="2026-12-01T00:00:00Z"/>
+  <node id="12" lat="10.99" lon="-74.78" version="1" timestamp="2026-12-01T00:00:00Z"/>
+  <node id="20" lat="10.97" lon="-74.80" version="1" timestamp="2026-12-01T00:00:00Z"/>
+  <node id="21" lat="11.01" lon="-74.80" version="1" timestamp="2026-12-01T00:00:00Z"/>
+  <node id="30" lat="10.960" lon="-74.790" version="1" timestamp="2026-12-01T00:00:00Z"/>
+  <node id="31" lat="10.961" lon="-74.789" version="1" timestamp="2026-12-01T00:00:00Z"/>
+  <node id="32" lat="10.960" lon="-74.788" version="1" timestamp="2026-12-01T00:00:00Z"/>
+  <node id="40" lat="10.955" lon="-74.840" version="1" timestamp="2026-12-02T00:00:00Z">
+    <tag k="barrier" v="toll_booth"/>
+  </node>
+  <node id="50" lat="10.991" lon="-74.801" version="1" timestamp="2026-12-01T00:00:00Z">
+    <tag k="amenity" v="fuel"/><tag k="name" v="Estación Terpel 72"/>
+  </node>
+  <node id="60" lat="11.00" lon="-74.80" version="1" timestamp="2026-12-01T00:00:00Z">
+    <tag k="place" v="city"/><tag k="name" v="Barranquilla"/>
+  </node>
+  <node id="61" lat="10.995" lon="-74.805" version="1" timestamp="2026-12-01T00:00:00Z">
+    <tag k="place" v="neighbourhood"/><tag k="name" v="El Prado"/>
+  </node>
+  <way id="10" version="1" timestamp="2026-12-01T00:00:00Z">
+    <nd ref="10"/><nd ref="11"/><nd ref="12"/>
+    <tag k="highway" v="primary"/><tag k="name" v="Calle 72"/><tag k="maxspeed" v="50"/>
+    <tag k="oneway" v="yes"/><tag k="surface" v="asphalt"/>
+  </way>
+  <way id="20" version="1" timestamp="2026-12-01T00:00:00Z">
+    <nd ref="20"/><nd ref="11"/><nd ref="21"/>
+    <tag k="highway" v="secondary"/><tag k="name" v="Carrera 54"/>
+  </way>
+  <way id="30" version="1" timestamp="2026-12-01T00:00:00Z">
+    <nd ref="30"/><nd ref="31"/><nd ref="32"/><nd ref="30"/>
+    <tag k="highway" v="tertiary"/><tag k="junction" v="roundabout"/>
+  </way>
+  <way id="100" version="1" timestamp="2026-12-01T00:00:00Z">
+    <nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/>
+  </way>
+  <relation id="200" version="1" timestamp="2026-12-01T00:00:00Z">
+    <member type="way" ref="100" role="outer"/>
+    <tag k="type" v="boundary"/><tag k="boundary" v="administrative"/>
+    <tag k="admin_level" v="8"/><tag k="name" v="Barranquilla"/>
+  </relation>
+  <relation id="300" version="1" timestamp="2026-12-01T00:00:00Z">
+    <member type="way" ref="100" role="outer"/>
+    <tag k="type" v="boundary"/><tag k="boundary" v="administrative"/>
+    <tag k="admin_level" v="4"/><tag k="name" v="Atlántico"/><tag k="ISO3166-2" v="CO-ATL"/>
+  </relation>
+</osm>

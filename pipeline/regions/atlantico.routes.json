@@ -1,0 +1,6 @@
+[
+  {"name": "Centro de Barranquilla → Puerto Colombia", "from": [10.9877, -74.7889], "to": [10.9888, -74.9547], "min_km": 15, "max_km": 35},
+  {"name": "Soledad → Malambo", "from": [10.9184, -74.7646], "to": [10.8597, -74.7739], "min_km": 5, "max_km": 20},
+  {"name": "Barranquilla → Sabanalarga", "from": [10.9639, -74.7964], "to": [10.6318, -74.9216], "min_km": 35, "max_km": 90},
+  {"name": "Barranquilla → Santo Tomás", "from": [10.9639, -74.7964], "to": [10.7578, -74.7547], "min_km": 20, "max_km": 50}
+]

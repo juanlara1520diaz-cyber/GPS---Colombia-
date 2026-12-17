@@ -1,0 +1,146 @@
+# Genera y publica los paquetes de mapa (rutas, mapa, búsqueda, cobertura)
+# de cada región. Corre cada lunes y se puede lanzar a mano desde la pestaña
+# Actions. Es gratuito en repositorios públicos.
+#
+# Versiones fijadas a propósito:
+# - Valhalla 3.9.2: la misma que trae valhalla-mobile 0.6.6, la librería que
+#   usará la app. Teselas y librería deben ser de la misma versión.
+# - Planetiler 0.11.2 (requiere Java 25).
+name: build-maps
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"   # lunes 06:17 UTC (01:17 en Colombia)
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publicar la Release (desmarca para solo probar)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+env:
+  REGION: atlantico
+  REGION_ISO: CO-ATL
+  COUNTRY_PBF_URL: https://download.geofabrik.de/south-america/colombia-latest.osm.pbf
+  VALHALLA_IMAGE: ghcr.io/valhalla/valhalla:3.9.2
+  PLANETILER_VERSION: v0.11.2
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash   # activa pipefail: un fallo en una tubería detiene el flujo
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Instalar herramientas
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq osmium-tool
+          pip install -q -r pipeline/requirements.txt
+
+      - name: Pruebas de los scripts
+        run: python -m pytest -q pipeline/tests
+
+      - name: Descargar Colombia (Geofabrik)
+        run: |
+          mkdir -p work dist
+          curl -fsSL --retry 5 -o work/colombia.osm.pbf "$COUNTRY_PBF_URL"
+          curl -fsSL --retry 5 -o work/colombia.osm.pbf.md5 "$COUNTRY_PBF_URL.md5"
+          (cd work && sed 's/colombia-latest/colombia/' colombia.osm.pbf.md5 | md5sum -c -)
+          OSM_TS=$(osmium fileinfo -g header.option.osmosis_replication_timestamp work/colombia.osm.pbf)
+          echo "OSM_DATE=${OSM_TS%%T*}" >> "$GITHUB_ENV"
+          ls -lh work/colombia.osm.pbf
+
+      - name: Recortar la región
+        run: |
+          osmium tags-filter work/colombia.osm.pbf "r/ISO3166-2=$REGION_ISO" -o work/boundary.osm.pbf
+          python pipeline/scripts/pick_boundary.py work/boundary.osm.pbf --iso "$REGION_ISO" \
+            --buffer-m 500 --out work/region.geojson --bbox-out work/region.bbox.json
+          osmium extract -p work/region.geojson work/colombia.osm.pbf -o work/$REGION.osm.pbf
+          ls -lh work/$REGION.osm.pbf
+
+      - name: Medir cobertura
+        run: |
+          python pipeline/scripts/coverage.py work/$REGION.osm.pbf --region $REGION \
+            --json dist/coverage-$REGION.json --markdown work/coverage.md
+          cat work/coverage.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Índice de búsqueda
+        run: python pipeline/scripts/build_search_index.py work/$REGION.osm.pbf --out dist/search-$REGION.sqlite
+
+      - name: Teselas de rutas (Valhalla)
+        run: |
+          mkdir -p work/valhalla_tiles
+          docker run --rm -v "$PWD/work:/data" --entrypoint /bin/bash "$VALHALLA_IMAGE" -c '
+            set -euo pipefail
+            valhalla_build_config \
+              --mjolnir-tile-dir /data/valhalla_tiles \
+              --mjolnir-tile-extract /data/valhalla_tiles.tar \
+              --mjolnir-timezone /data/valhalla_tiles/timezones.sqlite \
+              --mjolnir-admin /data/valhalla_tiles/admins.sqlite > /data/valhalla.json
+            valhalla_build_timezones > /data/valhalla_tiles/timezones.sqlite
+            valhalla_build_admins -c /data/valhalla.json /data/'"$REGION"'.osm.pbf
+            valhalla_build_tiles -c /data/valhalla.json /data/'"$REGION"'.osm.pbf
+            valhalla_build_extract -c /data/valhalla.json -v
+          '
+          cp work/valhalla_tiles.tar dist/valhalla-$REGION.tar
+          ls -lh dist/valhalla-$REGION.tar
+
+      - name: Validar rutas de control
+        run: |
+          docker run -d --name valhalla -p 8002:8002 -v "$PWD/work:/data" \
+            --entrypoint valhalla_service "$VALHALLA_IMAGE" /data/valhalla.json 1
+          python pipeline/scripts/validate_routes.py pipeline/regions/$REGION.routes.json \
+            --url http://localhost:8002 | tee work/routes.txt
+          { echo; echo '## Rutas de control'; echo '```'; cat work/routes.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          docker rm -f valhalla
+
+      - name: Teselas de mapa (Planetiler)
+        run: |
+          curl -fsSL --retry 5 -o work/planetiler.jar \
+            "https://github.com/onthegomap/planetiler/releases/download/$PLANETILER_VERSION/planetiler.jar"
+          java -Xmx6g -jar work/planetiler.jar \
+            --osm-path=work/$REGION.osm.pbf \
+            --output=dist/map-$REGION.pmtiles \
+            --download --download-dir=work/sources \
+            --bounds="$(python -c "import json;print(','.join(map(str,json.load(open('work/region.bbox.json'))['bbox'])))")"
+          ls -lh dist/map-$REGION.pmtiles
+
+      - name: Manifiesto
+        run: |
+          TAG="maps-$(date -u +%Y-%m-%d)-${{ github.run_number }}"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          python pipeline/scripts/make_manifest.py --region $REGION --dist dist \
+            --bbox work/region.bbox.json --osm-date "$OSM_DATE" \
+            --base-url "https://github.com/${{ github.repository }}/releases/download/$TAG" \
+            --out dist/manifest.json
+          { echo; echo '## Paquetes'; echo '```'; ls -lh dist; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publicar Release
+        if: github.event_name == 'schedule' || inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" dist/* --latest=false \
+            --title "Mapas $REGION · datos OSM del $OSM_DATE" \
+            --notes-file work/coverage.md
+          # "maps-latest" siempre tiene el manifiesto vigente: es la dirección fija que consulta la app.
+          gh release view maps-latest >/dev/null 2>&1 || \
+            gh release create maps-latest --latest=false --title "Mapas vigentes" \
+              --notes "Manifiesto de los mapas más recientes. Lo actualiza el flujo build-maps."
+          gh release upload maps-latest dist/manifest.json --clobber
