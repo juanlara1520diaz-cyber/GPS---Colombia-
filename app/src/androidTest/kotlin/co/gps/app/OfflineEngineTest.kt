@@ -90,9 +90,14 @@ class OfflineEngineTest {
         val street = search.search("Cra 54", near)
         println("\"Cra 54\": ${street.places.take(3).map { it.name }}")
         assertTrue(street.places.any { it.name.contains("54") }, "no encontró la Carrera 54")
-        val address = search.search("Cra 54 # 72-80", near)
-        println("Dirección: ${address.note} -> ${address.places.take(2).map { it.name }}")
-        assertTrue(address.places.isNotEmpty() && address.places.all { it.kind == "interseccion" })
+        // Esquina que existe en OSM (avenidas con nomenclatura): debe dar la intersección.
+        val corner = search.search("Cra 46 # 72-10", near)
+        println("Dirección Cra 46 # 72-10: ${corner.note} -> ${corner.places.take(2).map { it.name }}")
+        assertTrue(corner.places.isNotEmpty() && corner.places.first().kind == "interseccion", "sin la esquina Calle 72 con Carrera 46")
+        // Esquina que no existe en OSM (la Carrera 54 no llega a la Calle 72): se ofrece la vía.
+        val missing = search.search("Cra 54 # 72-80", near)
+        println("Dirección Cra 54 # 72-80: ${missing.note} -> ${missing.places.take(2).map { it.name }}")
+        assertTrue(missing.places.any { it.name == "Carrera 54" } && missing.note!!.contains("No encontré"))
         val prado = search.search("el prado", near)
         assertTrue(prado.places.isNotEmpty(), "no encontró El Prado")
         val fuel = search.nearby("gasolinera", near)
