@@ -11,6 +11,9 @@ object SearchRanking {
         val words = Nomenclature.fold(query).split(' ').filter { it.isNotBlank() }
         val q = words.joinToString(" ")
         var s = 0.0
+        // "Cra 54" equivale a "Carrera 54" y a "Avenida Carrera 54": misma vía, máxima prioridad.
+        val asked = Nomenclature.parseStreet(query)
+        if (asked != null && Nomenclature.parseStreet(name) == asked && !n.contains(" con ")) s += 25_000
         if (q.isNotEmpty()) {
             when {
                 n == q -> s += 30_000

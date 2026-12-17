@@ -89,7 +89,7 @@ class OfflineEngineTest {
         val near = LatLon(10.9685, -74.7813)
         val street = search.search("Cra 54", near)
         println("\"Cra 54\": ${street.places.take(3).map { it.name }}")
-        assertTrue(street.places.any { it.name.contains("54") }, "no encontró la Carrera 54")
+        assertEquals("Carrera 54", street.places.first().name, "\"Cra 54\" debe dar primero la vía")
         // Esquina que existe en OSM (avenidas con nomenclatura): debe dar la intersección.
         val corner = search.search("Cra 46 # 72-10", near)
         println("Dirección Cra 46 # 72-10: ${corner.note} -> ${corner.places.take(2).map { it.name }}")

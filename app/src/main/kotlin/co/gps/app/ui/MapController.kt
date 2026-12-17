@@ -34,13 +34,16 @@ class MapController(val map: MapLibreMap, private val style: Style) {
      * Encuadra las rutas en la parte visible del mapa: arriba queda la barra del destino y
      * abajo el panel de rutas (~60 % de la altura), así que la caja se ajusta a la franja libre.
      */
+    @Suppress("UNUSED_PARAMETER")
     fun showRoutes(routes: List<Route>, padding: Int) {
         val pts = routes.flatMap { it.shape.points }
         if (pts.size < 2) return
         val b = LatLngBounds.Builder()
         pts.forEach { b.include(LatLng(it.lat, it.lon)) }
+        // Márgenes proporcionales: uno fijo en píxeles no deja espacio en pantallas angostas.
         val h = map.height.toInt().coerceAtLeast(1)
-        map.animateCamera(CameraUpdateFactory.newLatLngBounds(b.build(), padding, (h * 0.15).toInt(), padding, (h * 0.62).toInt()), 600)
+        val side = (map.width * 0.08f).toInt()
+        map.animateCamera(CameraUpdateFactory.newLatLngBounds(b.build(), side, (h * 0.14).toInt(), side, (h * 0.60).toInt()), 600)
     }
 
     /** Muestra una caja [oeste, sur, este, norte] (p. ej. la región descargada). */
