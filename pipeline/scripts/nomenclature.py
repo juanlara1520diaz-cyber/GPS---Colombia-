@@ -66,9 +66,13 @@ def _number(groups: tuple[str | None, ...]) -> str:
     return out
 
 
+# "Avenida Calle 72", "Av. Carrera 46": la avenida conserva su nomenclatura de calle/carrera.
+_AVENUE_PREFIX = re.compile(r"^\s*(avenida|avda|av)\.?\s+(?=(calle|cl|cll|carrera|cra|kra|kr|cr|diagonal|dg|transversal|tv)\b)")
+
+
 def parse_street(text: str) -> StreetName | None:
     """Reconoce el tipo y número de una vía. Devuelve None si no es nomenclatura."""
-    m = _STREET_RE.match(fold(text))
+    m = _STREET_RE.match(_AVENUE_PREFIX.sub("", fold(text)))
     if not m:
         return None
     kind = _KIND_BY_FORM.get(m.group(1))

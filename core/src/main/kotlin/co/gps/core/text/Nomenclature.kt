@@ -44,8 +44,11 @@ object Nomenclature {
         return out
     }
 
+    /** "Avenida Calle 72", "Av. Carrera 46": la avenida conserva su nomenclatura de calle/carrera. */
+    private val avenuePrefix = Regex("""^\s*(avenida|avda|av)\.?\s+(?=(calle|cl|cll|carrera|cra|kra|kr|cr|diagonal|dg|transversal|tv)\b)""")
+
     fun parseStreet(text: String): StreetName? {
-        val m = streetRe.find(fold(text)) ?: return null
+        val m = streetRe.find(avenuePrefix.replace(fold(text), "")) ?: return null
         val kind = kindByForm[m.groupValues[1]] ?: return null
         return StreetName(kind, number(m.groupValues.subList(2, 6)), m.groupValues[6].uppercase())
     }

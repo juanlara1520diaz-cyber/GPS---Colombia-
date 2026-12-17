@@ -20,6 +20,8 @@ import co.gps.app.voice.Speaker
 import co.gps.core.geo.LatLon
 import co.gps.core.nav.ARRIVAL_RADIUS_M
 import co.gps.core.nav.DeviationDetector
+import co.gps.core.nav.EdgeTimer
+import co.gps.core.nav.SpeedHistory
 import co.gps.core.nav.Fix
 import co.gps.core.nav.Progress
 import co.gps.core.nav.RouteTracker
@@ -53,6 +55,8 @@ data class NavState(
     val closures: List<LatLon> = emptyList(),
     /** Límite de velocidad del tramo actual según el mapa (km/h), o null si no está etiquetado. */
     val speedLimitKmh: Int? = null,
+    /** Segundos restantes corregidos con el historial propio (null = sin historial aplicable). */
+    val historyRemainingS: Double? = null,
 )
 
 /**
@@ -126,17 +130,22 @@ class NavigationService : LifecycleService() {
     }
 
     private var attributes: RouteAttributes? = null
+    private var edgeTimer: EdgeTimer? = null
 
     private fun begin(route: Route, announceStart: Boolean) {
         tracker = RouteTracker(route)
         val a = Announcer(route).apply { mode = _state.value.voiceMode }
         announcer = a
         attributes = null
+        edgeTimer = null
         deviation.reset()
         // Límites, peajes y zona urbana: se consultan aparte para no retrasar el arranque.
         lifecycleScope.launch {
             val attrs = app.router.attributes(route)
-            if (announcer === a) { a.attributes = attrs; attributes = attrs }
+            if (announcer === a) {
+                a.attributes = attrs; attributes = attrs
+                edgeTimer = attrs?.let { EdgeTimer(it) }
+            }
         }
         if (announceStart) lifecycleScope.launch {
             // La voz tarda un momento en arrancar.
@@ -155,9 +164,17 @@ class NavigationService : LifecycleService() {
         a.mode = s.voiceMode
 
         val progress = t.update(fix)
+        val cal = java.util.Calendar.getInstance()
+        val weekday = cal.get(java.util.Calendar.DAY_OF_WEEK)
+        val slot = SpeedHistory.slot(cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE))
+        val history = app.speeds.history
+        // Aprende la velocidad real de cada tramo completo recorrido.
+        edgeTimer?.update(progress.distanceAlongM, fix.timeMs)?.let { history.record(it.wayId, weekday, slot, it.kmh) }
+        val adjusted = attributes?.let { history.adjust(it, progress.distanceAlongM, progress.durationRemainingS, weekday, slot) }
         _state.value = s.copy(
             progress = progress, fix = fix, gpsWeak = false,
             speedLimitKmh = attributes?.speedLimitAt(progress.distanceAlongM),
+            historyRemainingS = adjusted?.takeIf { it.second > 500.0 }?.first,
         )
 
         val atEnd = progress.nextManeuverIndex == route.maneuvers.lastIndex &&
@@ -238,6 +255,7 @@ class NavigationService : LifecycleService() {
     }
 
     override fun onDestroy() {
+        runCatching { app.speeds.save() }
         rerouteJob?.cancel()
         speaker.shutdown()
         wakeLock?.let { if (it.isHeld) it.release() }

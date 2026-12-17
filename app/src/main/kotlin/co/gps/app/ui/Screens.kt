@@ -424,9 +424,12 @@ private fun NavigateScreen(vm: AppViewModel, nav: NavState) {
         Panel(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp)) {
                 if (p != null) {
-                    val eta = Calendar.getInstance().apply { add(Calendar.SECOND, p.durationRemainingS.toInt()) }
+                    // Con historial propio en los tramos que faltan se usa ese tiempo y se dice de dónde sale.
+                    val remaining = nav.historyRemainingS ?: p.durationRemainingS
+                    val source = if (nav.historyRemainingS != null) "según tus recorridos" else "sin tráfico"
+                    val eta = Calendar.getInstance().apply { add(Calendar.SECOND, remaining.toInt()) }
                     Text(SpokenText.clock(eta.get(Calendar.HOUR_OF_DAY), eta.get(Calendar.MINUTE)), fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                    Text("${SpokenText.duration(p.durationRemainingS)} · ${SpokenText.distanceShort(p.distanceRemainingM)} · sin tráfico", fontSize = 16.sp)
+                    Text("${SpokenText.duration(remaining)} · ${SpokenText.distanceShort(p.distanceRemainingM)} · $source", fontSize = 16.sp)
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -526,6 +529,9 @@ private fun SettingsScreen(vm: AppViewModel) {
             }, Modifier.fillMaxWidth()) { Text("Abrir datos de la app") }
             HorizontalDivider()
             OutlinedButton({ vm.go(Screen.FAVORITES) }, Modifier.fillMaxWidth()) { Text("Favoritos e historial") }
+            val app = context.applicationContext as GpsApplication
+            Text("Historial de velocidades: ${app.speeds.history.size} tramos aprendidos (solo en este teléfono).", fontSize = 14.sp)
+            OutlinedButton({ app.speeds.clear(); tick++ }, Modifier.fillMaxWidth()) { Text("Borrar historial de velocidades") }
             OutlinedButton({ vm.go(Screen.DOWNLOADS) }, Modifier.fillMaxWidth()) { Text("Mapas descargados") }
             HorizontalDivider()
             Text("Privacidad: la app no envía tu ubicación a ningún servidor. Solo usa Internet para descargar el mapa.", fontSize = 14.sp)

@@ -82,6 +82,14 @@ class SearchIndex(private val maps: MapStore) {
         }
         // Orden: importancia y cercanía. Un barrio a 2 km gana a una tienda homónima a 40 km.
         val sorted = rows.sortedBy { (place, rank) -> -rank * 1000.0 + (place.distanceM ?: 0.0) / 50.0 }.map { it.first }
+        if (sorted.isEmpty() && q.kind == "interseccion") {
+            // La esquina no está en el mapa (las vías no comparten un cruce en OSM): se ofrece la vía.
+            val street = co.gps.core.text.Nomenclature.parseAddress(text)?.street?.longName
+            if (street != null) {
+                val alt = search(street, near, limit)
+                return@withContext Result(alt.places, "No encontré esa esquina en el mapa; estas son las vías ${street}")
+            }
+        }
         Result(sorted.take(limit), q.note)
     }
 

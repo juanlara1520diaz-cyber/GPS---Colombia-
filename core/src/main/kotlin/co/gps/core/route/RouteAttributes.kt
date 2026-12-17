@@ -25,6 +25,8 @@ data class Edge(
     val lengthM: Double,
     /** Límite de velocidad etiquetado en OSM (km/h), o null si el mapa no lo tiene. */
     val speedLimitKmh: Int?,
+    /** Velocidad que Valhalla supone para el tramo (km/h), sin tráfico. */
+    val speedKmh: Double? = null,
     val roadClass: String?,
     val toll: Boolean,
     val tunnel: Boolean,
@@ -66,6 +68,9 @@ class RouteAttributes(val route: Route, val edges: List<Edge>) {
     }
 
     fun speedLimitAt(distanceM: Double): Int? = edgeAt(distanceM)?.speedLimitKmh
+
+    /** Metros desde el inicio de la ruta hasta el inicio de la arista i. */
+    fun edgeStartM(i: Int): Double = edgeStart[i]
 
     /** Eventos ordenados por distancia: casetas de peaje, cambios de límite y entradas a zona urbana. */
     val events: List<MapEvent> by lazy {
@@ -112,7 +117,7 @@ class RouteAttributes(val route: Route, val edges: List<Edge>) {
         private val json = Json { ignoreUnknownKeys = true }
 
         val ATTRIBUTES = listOf(
-            "edge.speed_limit", "edge.road_class", "edge.tunnel", "edge.bridge", "edge.toll",
+            "edge.speed_limit", "edge.speed", "edge.road_class", "edge.tunnel", "edge.bridge", "edge.toll",
             "edge.begin_shape_index", "edge.end_shape_index", "edge.length", "node.type",
             "edge.surface", "edge.names", "edge.density", "edge.way_id",
         )
@@ -137,6 +142,7 @@ class RouteAttributes(val route: Route, val edges: List<Edge>) {
                     endShapeIndex = e.int("end_shape_index") ?: 0,
                     lengthM = (e.dbl("length") ?: 0.0) * 1000.0,
                     speedLimitKmh = e.int("speed_limit")?.takeIf { it in 1..150 },
+                    speedKmh = e.dbl("speed")?.takeIf { it > 0 },
                     roadClass = e.str("road_class"),
                     toll = e.bool("toll") ?: false,
                     tunnel = e.bool("tunnel") ?: false,

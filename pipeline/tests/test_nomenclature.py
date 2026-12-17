@@ -16,6 +16,9 @@ from nomenclature import Address, StreetName, aliases, parse_address, parse_stre
     ("Calle 45 Bis A", StreetName("CL", "45BISA")),
     ("Calle 72 Barranquilla", StreetName("CL", "72")),
     ("Avenida 19", StreetName("AV", "19")),
+    ("Avenida Calle 72", StreetName("CL", "72")),
+    ("Av. Carrera 46", StreetName("KR", "46")),
+    ("Avenida Carrera 54B", StreetName("KR", "54B")),
 ])
 def test_parse_street(text, expected):
     assert parse_street(text) == expected
@@ -38,6 +41,10 @@ def test_parse_address(text, street, cross, meters):
 
 def test_address_without_plate_is_not_an_address():
     assert parse_address("Carrera 54") is None
+
+
+def test_avenue_aliases_include_plain_street():
+    assert "cl 72" in aliases("Avenida Calle 72")
 
 
 def test_aliases():

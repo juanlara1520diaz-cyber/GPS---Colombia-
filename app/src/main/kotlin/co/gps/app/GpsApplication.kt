@@ -4,6 +4,7 @@ import android.app.Application
 import co.gps.app.data.MapStore
 import co.gps.app.data.PlacesStore
 import co.gps.app.data.SettingsStore
+import co.gps.app.data.SpeedHistoryStore
 import co.gps.app.routing.Router
 import co.gps.app.search.SearchIndex
 import org.maplibre.android.MapLibre
@@ -13,6 +14,7 @@ class GpsApplication : Application() {
     lateinit var maps: MapStore; private set
     lateinit var places: PlacesStore; private set
     lateinit var settings: SettingsStore; private set
+    lateinit var speeds: SpeedHistoryStore; private set
     val router: Router by lazy { Router(this, maps) }
     val search: SearchIndex by lazy { SearchIndex(maps) }
 
@@ -22,5 +24,6 @@ class GpsApplication : Application() {
         maps = MapStore(this)
         places = PlacesStore(filesDir)
         settings = SettingsStore(this)
+        speeds = SpeedHistoryStore(filesDir)
     }
 }

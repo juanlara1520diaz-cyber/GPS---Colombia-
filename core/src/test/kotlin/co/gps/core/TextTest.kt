@@ -40,6 +40,8 @@ class TextTest {
             "Diagonal 33 Sur" to StreetName("DG", "33", "SUR"), "Transversal 44" to StreetName("TV", "44"),
             "Calle 45 Bis A" to StreetName("CL", "45BISA"), "Calle 72 Barranquilla" to StreetName("CL", "72"),
             "Avenida 19" to StreetName("AV", "19"),
+            "Avenida Calle 72" to StreetName("CL", "72"), "Av. Carrera 46" to StreetName("KR", "46"),
+            "Avenida Carrera 54B" to StreetName("KR", "54B"),
         )
         cases.forEach { (text, expected) -> assertEquals(expected, Nomenclature.parseStreet(text), text) }
         listOf("Vía al Mar", "Avenida Circunvalar", "Autopista al Aeropuerto", "", "72")
@@ -59,6 +61,7 @@ class TextTest {
         assertTrue("cra 54" in a && "KR 54" in a && "kra 54" in a)
         assertFalse("carrera 54" in a)
         assertEquals(emptyList(), Nomenclature.aliases("Vía al Mar"))
+        assertTrue("cl 72" in Nomenclature.aliases("Avenida Calle 72"))
         assertEquals("Diagonal 33 Sur", StreetName("DG", "33", "SUR").longName)
     }
 
