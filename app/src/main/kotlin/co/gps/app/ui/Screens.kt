@@ -9,6 +9,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -50,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -437,16 +439,18 @@ private fun NavigateScreen(vm: AppViewModel, nav: NavState) {
                     Text("${SpokenText.duration(remaining)} · ${SpokenText.distanceShort(p.distanceRemainingM)} · $source", fontSize = 16.sp)
                 }
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val voiceLabel = when (nav.voiceMode) { VoiceMode.ALL -> "Voz: todo"; VoiceMode.ALERTS_ONLY -> "Voz: alertas"; VoiceMode.MUTE -> "Voz: no" }
+                // Botones de 64 dp con poco relleno interno para que el texto quepa en pantallas angostas.
+                val tight = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val voiceLabel = when (nav.voiceMode) { VoiceMode.ALL -> "Voz\ntodo"; VoiceMode.ALERTS_ONLY -> "Voz\nalertas"; VoiceMode.MUTE -> "Voz\napagada" }
                     OutlinedButton({
                         val next = VoiceMode.entries[(nav.voiceMode.ordinal + 1) % VoiceMode.entries.size]
                         NavigationService.setVoiceMode(next); vm.settings.voiceMode = next
-                    }, Modifier.weight(1f).height(BIG)) { Text(voiceLabel, maxLines = 1) }
-                    OutlinedButton({ NavigationService.reportClosure() }, Modifier.weight(1f).height(BIG)) {
-                        Text(if (nav.closures.isEmpty()) "Cierre aquí" else "Cierres: ${nav.closures.size}", maxLines = 1)
+                    }, Modifier.weight(1f).height(BIG), contentPadding = tight) { Text(voiceLabel, fontSize = 14.sp, textAlign = TextAlign.Center, lineHeight = 16.sp) }
+                    OutlinedButton({ NavigationService.reportClosure() }, Modifier.weight(1f).height(BIG), contentPadding = tight) {
+                        Text(if (nav.closures.isEmpty()) "Marcar\ncierre" else "Cierres\n${nav.closures.size}", fontSize = 14.sp, textAlign = TextAlign.Center, lineHeight = 16.sp)
                     }
-                    Button({ vm.stopNavigation() }, Modifier.weight(1f).height(BIG)) { Text("Terminar", maxLines = 1) }
+                    Button({ vm.stopNavigation() }, Modifier.weight(1f).height(BIG), contentPadding = tight) { Text("Terminar", fontSize = 15.sp, maxLines = 1) }
                 }
             }
         }

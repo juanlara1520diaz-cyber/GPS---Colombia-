@@ -30,12 +30,17 @@ class MapController(val map: MapLibreMap, private val style: Style) {
         )
     }
 
+    /**
+     * Encuadra las rutas en la parte visible del mapa: arriba queda la barra del destino y
+     * abajo el panel de rutas (~60 % de la altura), así que la caja se ajusta a la franja libre.
+     */
     fun showRoutes(routes: List<Route>, padding: Int) {
         val pts = routes.flatMap { it.shape.points }
         if (pts.size < 2) return
         val b = LatLngBounds.Builder()
         pts.forEach { b.include(LatLng(it.lat, it.lon)) }
-        map.animateCamera(CameraUpdateFactory.newLatLngBounds(b.build(), padding), 600)
+        val h = map.height.toInt().coerceAtLeast(1)
+        map.animateCamera(CameraUpdateFactory.newLatLngBounds(b.build(), padding, (h * 0.15).toInt(), padding, (h * 0.62).toInt()), 600)
     }
 
     /** Muestra una caja [oeste, sur, este, norte] (p. ej. la región descargada). */
@@ -51,7 +56,8 @@ class MapController(val map: MapLibreMap, private val style: Style) {
             .bearing(bearing)
             .tilt(tilt)
             .zoom(zoom)
-            .padding(0.0, 600.0, 0.0, 0.0) // el vehículo queda en el tercio inferior
+            // El vehículo queda a ~55 % de la altura: delante se ve más vía y no lo tapa el panel inferior.
+            .padding(0.0, map.height * 0.10, 0.0, map.height * 0.0)
             .build()
         map.animateCamera(CameraUpdateFactory.newCameraPosition(pos), 900)
     }

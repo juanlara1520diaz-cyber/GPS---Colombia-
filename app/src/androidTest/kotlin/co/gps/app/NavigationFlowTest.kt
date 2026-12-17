@@ -122,6 +122,9 @@ class NavigationFlowTest {
         assertTrue(!NavigationService.state.value.rerouting, "no debería recalcular si se va sobre la ruta")
         shot("5-navegacion")
         compose.onNodeWithText("Terminar").performClick()
+        // Aún en movimiento (40 km/h): el inicio bloquea la búsqueda a propósito.
+        waitText("Detente para buscar")
+        speed = 0f
         waitText("¿A dónde vas?")
     }
 }
