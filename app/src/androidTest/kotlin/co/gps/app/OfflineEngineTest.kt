@@ -9,6 +9,7 @@ import co.gps.core.geo.LatLon
 import co.gps.core.maps.Manifest
 import co.gps.core.route.ManeuverType
 import co.gps.core.route.RouteOptions
+import co.gps.core.route.Vehicle
 import kotlinx.coroutines.runBlocking
 import org.junit.BeforeClass
 import org.junit.Test
@@ -57,10 +58,12 @@ class OfflineEngineTest {
 
     @Test fun alternativasYPeajes() = runBlocking {
         val router = Router(target, maps)
-        val routes = router.route(listOf(LatLon(10.9639, -74.7964), LatLon(10.6318, -74.9216)), RouteOptions(alternates = 2))
+        // Carro: las restricciones de moto (Murillo y Centro) no deben alterar esta comparación.
+        val ruta = { opts: RouteOptions -> router.route(listOf(LatLon(10.9639, -74.7964), LatLon(10.6318, -74.9216)), opts) }
+        val routes = ruta(RouteOptions(vehicle = Vehicle.CARRO, alternates = 2))
         println("Barranquilla → Sabanalarga: ${routes.size} rutas, peaje en la principal: ${routes[0].hasToll}")
         assertTrue(routes.size >= 2, "esperaba al menos una alternativa")
-        val noToll = router.route(listOf(LatLon(10.9639, -74.7964), LatLon(10.6318, -74.9216)), RouteOptions(avoidTolls = true, alternates = 0))
+        val noToll = ruta(RouteOptions(vehicle = Vehicle.CARRO, avoidTolls = true, alternates = 0))
         println("Evitando peajes: ${noToll[0].lengthM} m, peaje: ${noToll[0].hasToll}")
         assertTrue(!noToll[0].hasToll, "con 'evitar peajes' la ruta no debería pasar por peaje")
         assertTrue(noToll[0].lengthM > routes[0].lengthM, "la ruta sin peaje es más larga")
@@ -68,7 +71,7 @@ class OfflineEngineTest {
 
     @Test fun atributosDelMapaEnLaRuta() = runBlocking {
         val router = Router(target, maps)
-        val route = router.route(listOf(LatLon(10.9639, -74.7964), LatLon(10.6318, -74.9216)), RouteOptions(alternates = 0)).first()
+        val route = router.route(listOf(LatLon(10.9639, -74.7964), LatLon(10.6318, -74.9216)), RouteOptions(vehicle = Vehicle.CARRO, alternates = 0)).first()
         val attrs = router.attributes(route)
         assertTrue(attrs != null && attrs.edges.isNotEmpty(), "sin atributos del mapa")
         println("Atributos: ${attrs!!.edges.size} aristas, ${attrs.edges.count { it.speedLimitKmh != null }} con límite, eventos: ${attrs.events.size}")
