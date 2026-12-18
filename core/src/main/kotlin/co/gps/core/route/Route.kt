@@ -67,16 +67,38 @@ data class Route(
     val hasUnpaved: Boolean,
     /** Puntos pedidos (origen, paradas, destino) tal como Valhalla los ajustó a la red. */
     val stops: List<LatLon>,
+    /** Nombre del perfil que generó la ruta: Recomendada, Alternativa, Corta, Barrios, Carretera... */
+    val profile: String = "Ruta",
 ) {
     /** Número de maniobras que pasan por un peaje (aproximación: Valhalla marca la maniobra, no la caseta). */
     val tollManeuvers: Int get() = maneuvers.count { it.toll }
 }
 
+/** Vehículo usado para calcular la ruta. Cada uno tiene reglas de acceso distintas en Valhalla. */
+enum class Vehicle(val costing: String, val label: String) {
+    MOTO("motorcycle", "Moto"),
+    CARRO("auto", "Carro");
+
+    companion object {
+        fun of(name: String): Vehicle = entries.firstOrNull { it.name == name } ?: MOTO
+    }
+}
+
 /** Opciones de cálculo que la app pasa al motor de rutas. */
 data class RouteOptions(
+    /** Tipo de vehículo: determina qué vías están permitidas y el costing de Valhalla. */
+    val vehicle: Vehicle = Vehicle.MOTO,
     val shortest: Boolean = false,
     val avoidTolls: Boolean = false,
+    /** Evitar trochas/destapadas. */
     val avoidUnpaved: Boolean = true,
-    val alternates: Int = 2,
+    /** Perfil para una ruta alternativa por vías principales. */
+    val preferHighways: Boolean = false,
+    /** Perfil para una ruta alternativa por barrios/vías urbanas. */
+    val preferLocalRoads: Boolean = false,
+    /** Cuántas alternativas pide Valhalla junto a la ruta principal. */
+    val alternates: Int = 4,
+    /** Calcula perfiles extra (corta, barrios, carretera) para comparar muchas rutas. */
+    val exploreAlternates: Boolean = false,
     val excluded: List<LatLon> = emptyList(),
 )

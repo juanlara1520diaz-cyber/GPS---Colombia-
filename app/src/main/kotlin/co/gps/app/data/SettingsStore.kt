@@ -1,6 +1,7 @@
 package co.gps.app.data
 
 import android.content.Context
+import co.gps.core.route.Vehicle
 import co.gps.core.voice.VoiceMode
 
 /** Ajustes simples en SharedPreferences. */
@@ -10,6 +11,10 @@ class SettingsStore(context: Context) {
     var voiceMode: VoiceMode
         get() = runCatching { VoiceMode.valueOf(prefs.getString("voice", "ALL")!!) }.getOrDefault(VoiceMode.ALL)
         set(v) = prefs.edit().putString("voice", v.name).apply()
+
+    var vehicle: Vehicle
+        get() = Vehicle.of(prefs.getString("vehicle", Vehicle.MOTO.name)!!)
+        set(v) = prefs.edit().putString("vehicle", v.name).apply()
 
     var wifiOnly: Boolean
         get() = prefs.getBoolean("wifi_only", true)

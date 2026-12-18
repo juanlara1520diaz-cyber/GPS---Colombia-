@@ -31,7 +31,7 @@ object ValhallaJson {
     /** Idioma de las instrucciones. Valhalla trae narrativa en es-ES. */
     const val LANGUAGE = "es-ES"
 
-    fun routeRequest(stops: List<LatLon>, options: RouteOptions, costing: String = "motorcycle"): String {
+    fun routeRequest(stops: List<LatLon>, options: RouteOptions, costing: String = options.vehicle.costing): String {
         require(stops.size >= 2) { "Se necesitan al menos origen y destino" }
         val body = buildJsonObject {
             putJsonArray("locations") {
@@ -50,8 +50,18 @@ object ValhallaJson {
                     // use_tolls solo penaliza; exclude_tolls los prohíbe. Comprobado con datos reales:
                     // Barranquilla → Sabanalarga sigue pasando por el peaje con use_tolls = 0.
                     if (options.avoidTolls) put("exclude_tolls", true)
-                    // use_tracks: preferencia por trochas/destapadas (0 = evitarlas).
+                    // use_tracks evita trochas/destapadas; para moto el valor alto sigue siendo calle, no trocha.
                     put("use_tracks", if (options.avoidUnpaved) 0.0 else 0.5)
+                    if (options.preferHighways) {
+                        put("use_highways", 1.0)
+                        put("use_living_streets", 0.0)
+                        put("service_penalty", 45)
+                    } else if (options.preferLocalRoads) {
+                        put("use_highways", 0.0)
+                        put("use_living_streets", 0.8)
+                        put("service_factor", 0.8)
+                        put("service_penalty", 5)
+                    }
                     if (options.shortest) put("shortest", true)
                 }
             }
