@@ -68,5 +68,31 @@ object MotoRestrictions {
         LatLon(10.93200, -74.77983),
         LatLon(10.93200, -74.77742),
         LatLon(10.93200, -74.77500),
+        // Zona centro (cuadrante del Decreto 0703): Carrera 38 entre Calle 30 (Boyacá) y la Murillo.
+        LatLon(10.92720, -74.79900),
+        LatLon(10.92720, -74.79650),
+        LatLon(10.92720, -74.79400),
+        LatLon(10.92720, -74.79150),
+        LatLon(10.92720, -74.78900),
+        LatLon(10.92720, -74.78650),
+        LatLon(10.92720, -74.78400),
+        LatLon(10.92720, -74.78150),
+        LatLon(10.92720, -74.77900),
+        // Calle 30 (Avenida Boyacá) entre la Carrera 46 y la Carrera 38.
+        LatLon(10.92750, -74.77870),
+        LatLon(10.92870, -74.77920),
+        LatLon(10.93000, -74.77970),
+        LatLon(10.93120, -74.78000),
+        LatLon(10.93220, -74.78030),
     )
+    /*
+     * Qué NO se excluye y por qué:
+     * - Corredores viales (Circunvalar, Cordialidad, Carrera 38 completa, Vía 40, Avenida del Río):
+     *   la restricción solo aplica con acompañante NO inscrito; prohibirlas siempre bloquearía
+     *   calles legales para el motociclista solo.
+     * - Corredor portuario: el trazado exacto no está verificado en OpenStreetMap; excluirlo
+     *   con coordenadas equivocadas bloquearía vías incorrectas. Pendiente de confirmar en terreno.
+     * - La Circunvalar entre Murillo y Calle 51B y la Carrera 46 al norte de Calle 74: la
+     *   restricción del Decreto 0703 llega hasta esos límites y la lista respeta esos tramos.
+     */
 }
