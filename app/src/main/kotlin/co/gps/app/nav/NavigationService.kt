@@ -221,7 +221,7 @@ class NavigationService : LifecycleService() {
         val s = _state.value
         if (s.voiceMode == VoiceMode.MUTE) return
         val limit = s.speedLimitKmh ?: return
-        val kmh = fix.speedMps * 3.6
+        val kmh = (fix.speedMps ?: 0.0) * 3.6
         val now = System.currentTimeMillis()
         if (kmh > limit + 5 && now - lastLimitWarnAt >= 60_000) {
             lastLimitWarnAt = now

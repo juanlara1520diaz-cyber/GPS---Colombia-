@@ -53,7 +53,7 @@ jobs:
           APP_KEYSTORE_PASSWORD: ${{ secrets.APP_KEYSTORE_PASSWORD }}
           APP_KEY_ALIAS: ${{ secrets.APP_KEY_ALIAS }}
           APP_KEY_PASSWORD: ${{ secrets.APP_KEY_PASSWORD }}
-        run: ./gradlew --no-daemon --stacktrace :core:test :app:assembleDebug
+        run: ./gradlew --no-daemon --stacktrace clean :core:test :app:assembleDebug
 
       - name: Resumen
         run: |
@@ -108,7 +108,8 @@ jobs:
           ram-size: 4096M
           disable-animations: true
           # Una sola línea: el runner ejecuta cada línea por separado. Siempre muestra la salida de las pruebas.
-          script: ./gradlew --no-daemon -PabiAll :app:connectedDebugAndroidTest; s=$?; adb logcat -d -s System.out:I | tail -n 80; mkdir -p shots; adb pull /sdcard/Download/ shots/ || true; for f in $(find shots -name 'gps-*.png'); do echo "CAPTURA $(basename $f) $(base64 -w0 $f)"; done; exit $s
+          # "clean" evita estados incrementales de Kotlin viejos al restaurar la caché de Gradle.
+          script: ./gradlew --no-daemon -PabiAll clean :app:connectedDebugAndroidTest; s=$?; adb logcat -d -s System.out:I | tail -n 80; mkdir -p shots; adb pull /sdcard/Download/ shots/ || true; for f in $(find shots -name 'gps-*.png'); do echo "CAPTURA $(basename $f) $(base64 -w0 $f)"; done; exit $s
       - uses: actions/upload-artifact@v4
         if: always()
         with:
