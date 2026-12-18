@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -80,7 +81,8 @@ class NavigationFlowTest {
     private fun shot(name: String) {
         Thread.sleep(2500)
         val bmp: Bitmap = inst.uiAutomation.takeScreenshot() ?: return
-        runCatching { File(File("/sdcard/Download").apply { mkdirs() }, "gps-$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        runCatching { File(File("/sdcard/Download").apply { mkdirs() }, "gps-$name.png").outputStream().use { it ->
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } }
     }
 
     private fun waitText(text: String, ms: Long = 30_000) =
@@ -101,7 +103,8 @@ class NavigationFlowTest {
         waitText("Iniciar")
         waitText("sin tráfico")
         shot("4-rutas")
-        compose.onNodeWithText("Iniciar").performClick()
+        // El panel de rutas es desplazable: el botón puede quedar fuera de la vista.
+        compose.onNodeWithText("Iniciar").performScrollTo().performClick()
 
         // Navegación: avanzar por la ruta a 40 km/h.
         compose.waitUntil(20_000) { NavigationService.state.value.route != null }
