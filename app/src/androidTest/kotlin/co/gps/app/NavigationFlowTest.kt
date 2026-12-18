@@ -81,8 +81,7 @@ class NavigationFlowTest {
     private fun shot(name: String) {
         Thread.sleep(2500)
         val bmp: Bitmap = inst.uiAutomation.takeScreenshot() ?: return
-        runCatching { File(File("/sdcard/Download").apply { mkdirs() }, "gps-$name.png").outputStream().use { it ->
-            bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        runCatching { File(File("/sdcard/Download").apply { mkdirs() }, "gps-$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } }
     }
 
     private fun waitText(text: String, ms: Long = 30_000) =
