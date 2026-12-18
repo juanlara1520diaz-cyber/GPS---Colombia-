@@ -10,12 +10,19 @@ import co.gps.core.geo.LatLon
  *  - La Calle 45 (Avenida Murillo) entre Avenida Las Torres (Carrera 1) y la Carrera 46
  *    (vía de Transmetro; incluso las motos de alto cilindraje quedan excluidas).
  *  - La Carrera 46 entre la Calle 30 y la Calle 74.
+ *  - El cuadrante del Centro: Calle 30 (Boyacá) entre Carrera 46 y Carrera 38, y la
+ *    Carrera 38 entre la Calle 30 y la Murillo.
  * El usuario pidió restringir "toda la Murillo", así que la lista cubre el corredor completo
  * mapeado en OpenStreetMap (tronco principal y ramal sur).
  *
  * Se aplican como `exclude_locations` de Valhalla: la ruta de moto jamás pasará por
  * estas vías, ni como alternativa. Los puntos están espaciados ~300 m, tomados de la
- * geometría real de OSM. Ampliar esta lista cuando aparezcan nuevas restricciones.
+ * geometría real de OSM.
+ *
+ * LÍMITE DURA: Valhalla rechaza la petición con "Exceeded max avoid locations: 50"
+ * (código 157) si se envían más de 50 puntos; la prueba `no supera el limite de
+ * Valhalla` lo protege. Al ampliar la lista, quitar puntos de otro tramo o elevar
+ * el espaciado: jamás superar 50 en total.
  */
 object MotoRestrictions {
 
@@ -28,7 +35,6 @@ object MotoRestrictions {
         LatLon(10.89834, -74.80316),
         LatLon(10.89517, -74.80380),
         LatLon(10.89248, -74.80414),
-        LatLon(10.90631, -74.80043),
         LatLon(10.90871, -74.79900),
         LatLon(10.91158, -74.79918),
         LatLon(10.91457, -74.79919),
@@ -50,17 +56,12 @@ object MotoRestrictions {
         LatLon(10.96120, -74.79328),
         // Carrera 46 entre Calle 30 y Calle 74.
         LatLon(10.93200, -74.81850),
-        LatLon(10.93200, -74.81608),
         LatLon(10.93200, -74.81367),
-        LatLon(10.93200, -74.81125),
         LatLon(10.93200, -74.80883),
-        LatLon(10.93200, -74.80642),
         LatLon(10.93200, -74.80400),
         LatLon(10.93200, -74.80158),
         LatLon(10.93200, -74.79917),
-        LatLon(10.93200, -74.79675),
         LatLon(10.93200, -74.79433),
-        LatLon(10.93200, -74.79192),
         LatLon(10.93200, -74.78950),
         LatLon(10.93200, -74.78708),
         LatLon(10.93200, -74.78467),
@@ -70,18 +71,13 @@ object MotoRestrictions {
         LatLon(10.93200, -74.77500),
         // Zona centro (cuadrante del Decreto 0703): Carrera 38 entre Calle 30 (Boyacá) y la Murillo.
         LatLon(10.92720, -74.79900),
-        LatLon(10.92720, -74.79650),
         LatLon(10.92720, -74.79400),
-        LatLon(10.92720, -74.79150),
         LatLon(10.92720, -74.78900),
-        LatLon(10.92720, -74.78650),
         LatLon(10.92720, -74.78400),
-        LatLon(10.92720, -74.78150),
         LatLon(10.92720, -74.77900),
         // Calle 30 (Avenida Boyacá) entre la Carrera 46 y la Carrera 38.
         LatLon(10.92750, -74.77870),
         LatLon(10.92870, -74.77920),
-        LatLon(10.93000, -74.77970),
         LatLon(10.93120, -74.78000),
         LatLon(10.93220, -74.78030),
     )

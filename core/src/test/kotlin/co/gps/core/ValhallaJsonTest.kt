@@ -55,6 +55,11 @@ class ValhallaJsonTest {
         assertTrue(excl.any { it.jsonObject["lat"]!!.jsonPrimitive.content.toDouble() == 10.932 })
     }
 
+    @Test fun `las restricciones de moto respetan el limite de Valhalla`() {
+        // Valhalla rechaza la peticion con "Exceeded max avoid locations: 50" (codigo 157).
+        assertTrue(MotoRestrictions.barranquilla.size <= 50, "hay ${MotoRestrictions.barranquilla.size} puntos; el maximo es 50")
+    }
+
     @Test fun `la peticion de carro no excluye los tramos de moto`() {
         val req = Json.parseToJsonElement(
             ValhallaJson.routeRequest(listOf(LatLon(10.9, -74.8), LatLon(11.0, -74.9)), RouteOptions(vehicle = Vehicle.CARRO)),
