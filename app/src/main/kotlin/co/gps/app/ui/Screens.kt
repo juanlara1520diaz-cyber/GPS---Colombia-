@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -45,10 +46,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -62,8 +65,12 @@ import co.gps.app.search.Place
 import co.gps.app.voice.Speaker
 import co.gps.core.route.ManeuverType
 import co.gps.core.route.Route
+import co.gps.core.route.Vehicle
+import co.gps.core.geo.Geo
 import co.gps.core.voice.SpokenText
 import co.gps.core.voice.VoiceMode
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Calendar
 import kotlin.math.roundToInt
 
@@ -103,7 +110,7 @@ fun AppScreens(vm: AppViewModel, ui: UiState, nav: NavState, night: Boolean, has
                 ui.screen == Screen.NAVIGATE || nav.active -> NavigateScreen(vm, nav)
                 installed == null || ui.screen == Screen.DOWNLOADS -> DownloadsScreen(vm, ui)
                 ui.screen == Screen.SEARCH -> SearchScreen(vm, ui)
-                ui.screen == Screen.ROUTES -> RoutesScreen(vm, ui)
+                ui.screen == Screen.ROUTES -> RoutesScreen(vm, ui, controller)
                 ui.screen == Screen.SETTINGS -> SettingsScreen(vm)
                 ui.screen == Screen.FAVORITES -> FavoritesScreen(vm)
                 else -> HomeScreen(vm, ui, onRecenter = { ui.fix?.let { controller?.center(it.position) } })
@@ -286,9 +293,13 @@ private fun ResultRow(name: String, detail: String, distanceM: Double?, onLong: 
 // ---------------------------------------------------------------- Rutas
 
 @Composable
-private fun RoutesScreen(vm: AppViewModel, ui: UiState) {
-    Column(Modifier.fillMaxSize().padding(8.dp)) {
-        Panel(Modifier.fillMaxWidth()) {
+private fun RoutesScreen(vm: AppViewModel, ui: UiState, map: MapController?) {
+    val scope = rememberCoroutineScope()
+    var previewing by remember { mutableStateOf(false) }
+    val panelMax = LocalConfiguration.current.screenHeightDp.dp * 0.56f
+
+    Box(Modifier.fillMaxSize().padding(8.dp)) {
+        Panel(Modifier.fillMaxWidth().align(Alignment.TopCenter)) {
             Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton({ vm.back() }) { Text("←", fontSize = 24.sp) }
                 Column(Modifier.weight(1f)) {
@@ -297,9 +308,49 @@ private fun RoutesScreen(vm: AppViewModel, ui: UiState) {
                 }
             }
         }
-        Spacer(Modifier.weight(1f))
-        Panel(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp)) {
+
+        Column(
+            Modifier.align(Alignment.CenterEnd),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            OutlinedButton(
+                onClick = { map?.showRoutes(ui.routes, 160) },
+                enabled = map != null && ui.routes.isNotEmpty(),
+            ) { Text("Vista\nrutas", textAlign = TextAlign.Center, lineHeight = 14.sp) }
+            OutlinedButton(
+                onClick = {
+                    val route = ui.routes.getOrNull(ui.selected)
+                    if (route != null && map != null) {
+                        previewing = true
+                        scope.launch {
+                            previewRoute(map, route)
+                            previewing = false
+                        }
+                    }
+                },
+                enabled = map != null && ui.routes.isNotEmpty() && !previewing,
+            ) { Text(if (previewing) "Viendo…" else "Recorrer", textAlign = TextAlign.Center) }
+        }
+
+        Panel(Modifier.fillMaxWidth().align(Alignment.BottomCenter)) {
+            Column(Modifier.padding(12.dp).heightIn(max = panelMax).verticalScroll(rememberScrollState())) {
+                Text("Vehículo", fontWeight = FontWeight.Bold)
+                Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Vehicle.entries.forEach { vehicle ->
+                        OutlinedButton(
+                            onClick = { vm.setOptions(ui.options.copy(vehicle = vehicle)) },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(if (ui.options.vehicle == vehicle) "● ${vehicle.label}" else vehicle.label)
+                        }
+                    }
+                }
+                Text(
+                    "Desliza el mapa para comparar. Toca una tarjeta para destacar esa ruta en azul.",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Evitar peajes", Modifier.weight(1f))
                     Switch(ui.options.avoidTolls, { vm.setOptions(ui.options.copy(avoidTolls = it)) })
@@ -330,6 +381,19 @@ private fun RoutesScreen(vm: AppViewModel, ui: UiState) {
     }
 }
 
+/** Recorre la ruta seleccionada como vista previa, sin iniciar la navegación. */
+private suspend fun previewRoute(map: MapController, route: Route) {
+    val pts = route.shape.points
+    if (pts.size < 2) return
+    val step = maxOf(1, pts.size / 28)
+    for (i in pts.indices step step) {
+        val p = pts[i]
+        val q = pts[(i + step).coerceAtMost(pts.lastIndex)]
+        map.follow(p, Geo.bearing(p, q), tilt = 45.0, zoom = 16.0)
+        delay(650)
+    }
+}
+
 @Composable
 private fun RouteCard(r: Route, selected: Boolean, index: Int, onClick: () -> Unit) {
     val border = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
@@ -344,7 +408,7 @@ private fun RouteCard(r: Route, selected: Boolean, index: Int, onClick: () -> Un
             Text(SpokenText.distanceShort(r.lengthM), fontSize = 18.sp)
         }
         val notes = buildList {
-            if (index == 0) add("Recomendada")
+            add(r.profile)
             add(if (r.hasHighway) "Por vías principales" else "Por vías urbanas")
             if (r.hasToll) add("Pasa por peaje")
             if (r.hasUnpaved) add("Tiene tramos destapados")
