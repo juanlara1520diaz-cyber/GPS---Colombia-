@@ -82,6 +82,9 @@ fun AppScreens(vm: AppViewModel, ui: UiState, nav: NavState, night: Boolean, has
     val context = LocalContext.current
     val app = context.applicationContext as GpsApplication
     var controller by remember { mutableStateOf<MapController?>(null) }
+    // En navegación la cámara sigue al usuario; si arrastra el mapa se libera hasta que recentre.
+    var following by remember { mutableStateOf(true) }
+    LaunchedEffect(nav.active) { if (nav.active) following = true }
     val installed = ui.installed
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -94,9 +97,10 @@ fun AppScreens(vm: AppViewModel, ui: UiState, nav: NavState, night: Boolean, has
                     if (ui.screen == Screen.HOME || ui.screen == Screen.SEARCH)
                         vm.choose(Destination("Punto en el mapa", "%.5f, %.5f".format(p.lat, p.lon), p))
                 },
+                onUserPan = { following = false },
                 onReady = { controller = it },
             )
-            MapSync(controller, ui, nav)
+            MapSync(controller, ui, nav, following)
             Text(
                 "© OpenStreetMap", fontSize = 10.sp, color = Color.DarkGray,
                 modifier = Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(4.dp)
@@ -107,7 +111,10 @@ fun AppScreens(vm: AppViewModel, ui: UiState, nav: NavState, night: Boolean, has
         Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             when {
                 !hasLocation -> Message("La app necesita permiso de ubicación precisa para navegar. Ábrelo en Ajustes de Android → Apps → GPS → Permisos.")
-                ui.screen == Screen.NAVIGATE || nav.active -> NavigateScreen(vm, nav)
+                ui.screen == Screen.NAVIGATE || nav.active -> NavigateScreen(vm, nav, following, onRecenter = {
+                    following = true
+                    nav.progress?.let { controller?.follow(it.snapped, nav.fix?.bearingDeg ?: it.routeBearing) }
+                })
                 installed == null || ui.screen == Screen.DOWNLOADS -> DownloadsScreen(vm, ui)
                 ui.screen == Screen.SEARCH -> SearchScreen(vm, ui)
                 ui.screen == Screen.ROUTES -> RoutesScreen(vm, ui, controller)
@@ -121,7 +128,7 @@ fun AppScreens(vm: AppViewModel, ui: UiState, nav: NavState, night: Boolean, has
 
 /** Mantiene el mapa al día con el estado: posición, rutas y cámara. */
 @Composable
-private fun MapSync(c: MapController?, ui: UiState, nav: NavState) {
+private fun MapSync(c: MapController?, ui: UiState, nav: NavState, following: Boolean) {
     if (c == null) return
     val me = nav.progress?.snapped ?: ui.fix?.position
     LaunchedEffect(c, me) { c.setMe(me) }
@@ -132,9 +139,10 @@ private fun MapSync(c: MapController?, ui: UiState, nav: NavState) {
             c.showRoutes(ui.routes, 160)
         } else c.setRoutes(null)
     }
-    LaunchedEffect(c, nav.progress) {
+    LaunchedEffect(c, nav.progress, following) {
         val p = nav.progress ?: return@LaunchedEffect
-        if (nav.active) c.follow(p.snapped, nav.fix?.bearingDeg ?: p.routeBearing)
+        // Si el usuario arrastró el mapa, la cámara no vuelve sola: toca el botón ◎.
+        if (nav.active && following) c.follow(p.snapped, nav.fix?.bearingDeg ?: p.routeBearing)
     }
     var centered by remember { mutableStateOf(false) }
     LaunchedEffect(c, ui.fix != null) {
@@ -371,7 +379,7 @@ private fun RoutesScreen(vm: AppViewModel, ui: UiState, map: MapController?) {
                         OutlinedButton({ vm.computeRoutes() }) { Text("Reintentar") }
                     }
                     else -> {
-                        ui.routes.forEachIndexed { i, r -> RouteCard(r, i == ui.selected, i) { vm.select(i) } }
+                        ui.routes.forEachIndexed { i, r -> RouteCard(r, i == ui.selected, i, ui.options.vehicle) { vm.select(i) } }
                         Spacer(Modifier.height(8.dp))
                         BigButton("Iniciar", Modifier.fillMaxWidth(), enabled = ui.routes.isNotEmpty()) { vm.startNavigation() }
                     }
@@ -395,7 +403,7 @@ private suspend fun previewRoute(map: MapController, route: Route) {
 }
 
 @Composable
-private fun RouteCard(r: Route, selected: Boolean, index: Int, onClick: () -> Unit) {
+private fun RouteCard(r: Route, selected: Boolean, index: Int, vehicle: Vehicle, onClick: () -> Unit) {
     val border = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
     Column(
         Modifier.fillMaxWidth().padding(vertical = 4.dp).border(if (selected) 3.dp else 1.dp, border, RoundedCornerShape(12.dp))
@@ -407,13 +415,15 @@ private fun RouteCard(r: Route, selected: Boolean, index: Int, onClick: () -> Un
             Spacer(Modifier.weight(1f))
             Text(SpokenText.distanceShort(r.lengthM), fontSize = 18.sp)
         }
+        val motoEnViaRapida = vehicle == Vehicle.MOTO && r.hasHighway
         val notes = buildList {
             add(r.profile)
             add(if (r.hasHighway) "Por vías principales" else "Por vías urbanas")
+            if (motoEnViaRapida) add("⚠ En moto verifica que admita motos")
             if (r.hasToll) add("Pasa por peaje")
             if (r.hasUnpaved) add("Tiene tramos destapados")
         }
-        Text(notes.joinToString(" · "), color = if (r.hasUnpaved) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(notes.joinToString(" · "), color = if (r.hasUnpaved || motoEnViaRapida) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
         val via = r.maneuvers.filter { it.lengthM > 2000 }.flatMap { it.streetNames }.distinct().take(2)
         if (via.isNotEmpty()) Text("Por " + via.joinToString(" y "), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -433,7 +443,7 @@ private fun arrow(t: ManeuverType): String = when (t) {
 }
 
 @Composable
-private fun NavigateScreen(vm: AppViewModel, nav: NavState) {
+private fun NavigateScreen(vm: AppViewModel, nav: NavState, following: Boolean, onRecenter: () -> Unit) {
     val route = nav.route
     val p = nav.progress
     Column(Modifier.fillMaxSize().padding(8.dp)) {
@@ -468,6 +478,15 @@ private fun NavigateScreen(vm: AppViewModel, nav: NavState) {
             nav.arrived -> Banner("Llegaste a tu destino")
         }
         Spacer(Modifier.weight(1f))
+        // Botón para retomar el seguimiento tras mover el mapa con el dedo.
+        if (!following) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Panel(Modifier.size(BIG).clickable(onClick = onRecenter)) {
+                    Box(contentAlignment = Alignment.Center) { Text("◎", fontSize = 28.sp) }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
         // 4. Velocidad y límite (el límite solo si el mapa lo tiene etiquetado en ese tramo)
         val kmh = ((nav.fix?.speedMps ?: 0.0) * 3.6).roundToInt()
         val limit = nav.speedLimitKmh
