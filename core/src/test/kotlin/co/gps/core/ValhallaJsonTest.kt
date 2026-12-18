@@ -2,6 +2,7 @@ package co.gps.core
 
 import co.gps.core.geo.LatLon
 import co.gps.core.route.ManeuverType
+import co.gps.core.route.MotoRestrictions
 import co.gps.core.route.RouteOptions
 import co.gps.core.route.RoutingException
 import co.gps.core.route.ValhallaJson
@@ -45,12 +46,40 @@ class ValhallaJsonTest {
         assertEquals(4, req["alternates"]!!.jsonPrimitive.content.toInt())
     }
 
+    @Test fun `la peticion de moto excluye los tramos prohibidos de Barranquilla`() {
+        val req = Json.parseToJsonElement(
+            ValhallaJson.routeRequest(listOf(LatLon(10.9, -74.8), LatLon(11.0, -74.9)), RouteOptions()),
+        ).jsonObject
+        val excl = req["exclude_locations"]!!.jsonArray
+        assertEquals(MotoRestrictions.barranquilla.size, excl.size)
+        assertTrue(excl.any { it.jsonObject["lat"]!!.jsonPrimitive.content.toDouble() == 10.932 })
+    }
+
+    @Test fun `la peticion de carro no excluye los tramos de moto`() {
+        val req = Json.parseToJsonElement(
+            ValhallaJson.routeRequest(listOf(LatLon(10.9, -74.8), LatLon(11.0, -74.9)), RouteOptions(vehicle = Vehicle.CARRO)),
+        ).jsonObject
+        assertTrue(req["exclude_locations"] == null)
+    }
+
     @Test fun `la peticion de carro no evita las vias rapidas por defecto`() {
         val req = Json.parseToJsonElement(
             ValhallaJson.routeRequest(listOf(LatLon(10.9, -74.8), LatLon(11.0, -74.9)), RouteOptions(vehicle = Vehicle.CARRO)),
         ).jsonObject
         val carro = req["costing_options"]!!.jsonObject["auto"]!!.jsonObject
         assertFalse(carro.containsKey("use_highways"))
+    }
+
+    @Test fun `evitar tuneles penaliza las vias rapidas y primarias`() {
+        val req = Json.parseToJsonElement(
+            ValhallaJson.routeRequest(
+                listOf(LatLon(10.9, -74.8), LatLon(11.0, -74.9)),
+                RouteOptions(vehicle = Vehicle.CARRO, avoidTunnels = true),
+            ),
+        ).jsonObject
+        val carro = req["costing_options"]!!.jsonObject["auto"]!!.jsonObject
+        assertEquals(0.0, carro["use_highways"]!!.jsonPrimitive.content.toDouble())
+        assertEquals(0.0, carro["use_primary"]!!.jsonPrimitive.content.toDouble())
     }
 
     @Test fun `la peticion puede usar carro y perfiles de ruta`() {

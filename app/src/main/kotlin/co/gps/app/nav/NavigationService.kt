@@ -17,6 +17,7 @@ import co.gps.app.R
 import co.gps.app.location.GnssLocation
 import co.gps.app.ui.MainActivity
 import co.gps.app.voice.Speaker
+import co.gps.core.geo.Geo
 import co.gps.core.geo.LatLon
 import co.gps.core.nav.ARRIVAL_RADIUS_M
 import co.gps.core.nav.DeviationDetector
@@ -29,7 +30,9 @@ import co.gps.core.route.Route
 import co.gps.core.route.RouteAttributes
 import co.gps.core.route.RouteOptions
 import co.gps.core.route.Vehicle
+import co.gps.core.voice.Announcement
 import co.gps.core.voice.Announcer
+import co.gps.core.voice.Priority
 import co.gps.core.voice.SpokenText
 import co.gps.core.voice.VoiceMode
 import kotlinx.coroutines.Job
@@ -78,6 +81,9 @@ class NavigationService : LifecycleService() {
         private const val CHANNEL = "navegacion"
         private const val NOTIFICATION_ID = 72
 
+        /** Servicio en ejecución, para acciones que necesitan recalcular (cambio de vehículo). */
+        private var instance: NavigationService? = null
+
         fun start(context: Context, route: Route, options: RouteOptions) {
             pendingRoute = route
             pendingOptions = options.copy(alternates = 0, exploreAlternates = false)
@@ -92,6 +98,19 @@ class NavigationService : LifecycleService() {
 
         /** Marca un cierre en la posición actual; se evitará en los recálculos de este viaje. */
         fun reportClosure() = _state.update { s -> s.fix?.let { s.copy(closures = s.closures + it.position) } ?: s }
+
+        /**
+         * Cambia el vehículo en plena navegación (moto ⇄ carro): se recalcula la ruta con las
+         * reglas del nuevo vehículo, sin el mensaje de desvío.
+         */
+        fun setVehicle(v: Vehicle) {
+            pendingOptions = pendingOptions.copy(vehicle = v)
+            _state.update { it.copy(vehicle = v) }
+            instance?.recalcForVehicle()
+        }
+
+        /** Reporta un retén ("RETEN") o zona peligrosa ("PELIGRO") en la posición actual. */
+        fun reportMark(kind: String) = instance?.reportMarkHere(kind)
     }
 
     private lateinit var speaker: Speaker
@@ -103,6 +122,9 @@ class NavigationService : LifecycleService() {
     private var lastFixAt = 0L
     private var rerouteJob: Job? = null
     private var lastNotified = ""
+    /** Marcas de retén/peligro ya anunciadas en este viaje (una vez cada una). */
+    private val announcedMarks = mutableSetOf<String>()
+    private var lastLimitWarnAt = 0L
 
     private val app get() = application as GpsApplication
 
@@ -111,6 +133,7 @@ class NavigationService : LifecycleService() {
         speaker = Speaker(this)
         gnss = GnssLocation(this)
         createChannel()
+        instance = this
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -125,6 +148,8 @@ class NavigationService : LifecycleService() {
             .apply { acquire(6 * 60 * 60 * 1000L) }
         val mode = app.settings.voiceMode
         _state.value = NavState(active = true, route = route, voiceMode = mode, vehicle = pendingOptions.vehicle)
+        announcedMarks.clear()
+        lastLimitWarnAt = 0L
         begin(route, announceStart = true)
         lifecycleScope.launch { gnss.fixes().collect { onFix(it) } }
         lifecycleScope.launch { watchdog() }
@@ -183,22 +208,71 @@ class NavigationService : LifecycleService() {
         val atEnd = progress.nextManeuverIndex == route.maneuvers.lastIndex &&
             progress.distanceRemainingM <= ARRIVAL_RADIUS_M
         a.update(progress, fix.speedMps).forEach(speaker::speak)
+        warnIfOverLimit(fix)
+        warnNearbyMarks(fix)
         if (atEnd) { arrive(); return }
 
         if (!s.rerouting && deviation.update(fix, progress)) reroute(fix)
         updateNotification(route, progress)
     }
 
-    private fun reroute(fix: Fix) {
+    /** Aviso de voz si se supera el límite del tramo (una vez por minuto como máximo). */
+    private fun warnIfOverLimit(fix: Fix) {
         val s = _state.value
-        val dest = s.route?.stops?.lastOrNull() ?: s.route?.shape?.points?.last() ?: return
-        announcer?.offRoute()?.let(speaker::speak)
+        if (s.voiceMode == VoiceMode.MUTE) return
+        val limit = s.speedLimitKmh ?: return
+        val kmh = fix.speedMps * 3.6
+        val now = System.currentTimeMillis()
+        if (kmh > limit + 5 && now - lastLimitWarnAt >= 60_000) {
+            lastLimitWarnAt = now
+            speaker.speak(
+                Announcement(
+                    "Límite de velocidad: $limit kilómetros por hora.",
+                    Priority.SAFETY, "limitwarn-$limit",
+                ),
+            )
+        }
+    }
+
+    /** Avisa por voz al acercarse a un retén o zona peligrosa reportada (una vez por viaje). */
+    private fun warnNearbyMarks(fix: Fix) {
+        val s = _state.value
+        if (s.voiceMode == VoiceMode.MUTE) return
+        for (mark in app.marks.near(fix.position, 400.0)) {
+            val key = "${mark.kind}-%.5f-%.5f".format(mark.lat, mark.lon)
+            if (!announcedMarks.add(key)) continue
+            val d = Geo.distance(mark.point, fix.position).toInt()
+            val what = if (mark.kind == "RETEN") "Retén reportado" else "Zona peligrosa reportada"
+            speaker.speak(Announcement("$what a $d metros.", Priority.SAFETY, "mark-$key"))
+        }
+    }
+
+    /** Guarda una marca (retén/peligro) en la posición actual. */
+    private fun reportMarkHere(kind: String) {
+        val fix = _state.value.fix ?: return
+        app.marks.add(kind, fix.position)
+    }
+
+    /** Recalcula la ruta con el vehículo nuevo tras cambiar moto ⇄ carro en navegación. */
+    private fun recalcForVehicle() {
+        val s = _state.value
+        val fix = s.fix ?: return
+        if (!s.active || s.arrived || s.rerouting) return
+        recalc(fix, announceOffRoute = false)
+    }
+
+    private fun reroute(fix: Fix) = recalc(fix, announceOffRoute = true)
+
+    private fun recalc(fix: Fix, announceOffRoute: Boolean) {
+        val s = _state.value
+        val dest = s.route?.stops?.lastOrNull() ?: s.route?.shape?.points?.lastOrNull() ?: return
+        if (announceOffRoute) announcer?.offRoute()?.let(speaker::speak)
         _state.value = s.copy(rerouting = true)
         rerouteJob = lifecycleScope.launch {
             try {
                 val routes = app.router.route(listOf(fix.position, dest), pendingOptions.copy(excluded = s.closures))
                 _state.update { it.copy(route = routes.first(), rerouting = false, error = null) }
-                begin(routes.first(), announceStart = true)
+                begin(routes.first(), announceStart = announceOffRoute)
             } catch (e: Exception) {
                 _state.update { it.copy(rerouting = false, error = e.message) }
             }
@@ -262,6 +336,7 @@ class NavigationService : LifecycleService() {
         rerouteJob?.cancel()
         speaker.shutdown()
         wakeLock?.let { if (it.isHeld) it.release() }
+        if (instance === this) instance = null
         _state.value = NavState(voiceMode = _state.value.voiceMode)
         super.onDestroy()
     }

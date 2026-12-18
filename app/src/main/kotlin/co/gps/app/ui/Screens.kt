@@ -3,6 +3,9 @@ package co.gps.app.ui
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -85,6 +88,12 @@ fun AppScreens(vm: AppViewModel, ui: UiState, nav: NavState, night: Boolean, has
     // En navegación la cámara sigue al usuario; si arrastra el mapa se libera hasta que recentre.
     var following by remember { mutableStateOf(true) }
     LaunchedEffect(nav.active) { if (nav.active) following = true }
+    // Al acercarse a la próxima maniobra se retoma el seguimiento automático (como Waze):
+    // el usuario explora el mapa libremente y la vista vuelve sola a tiempo de girar.
+    LaunchedEffect(nav.progress) {
+        val p = nav.progress
+        if (nav.active && !following && p != null && p.distanceToNextManeuverM < 250) following = true
+    }
     val installed = ui.installed
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -114,6 +123,14 @@ fun AppScreens(vm: AppViewModel, ui: UiState, nav: NavState, night: Boolean, has
                 ui.screen == Screen.NAVIGATE || nav.active -> NavigateScreen(vm, nav, following, onRecenter = {
                     following = true
                     nav.progress?.let { controller?.follow(it.snapped, nav.fix?.bearingDeg ?: it.routeBearing) }
+                }, onShowTraveled = {
+                    // Vista atrás: encuadra lo ya recorrido y suelta la cámara.
+                    val r = nav.route; val p = nav.progress
+                    if (r != null && p != null) controller?.showTraveled(r, p.distanceAlongM)
+                    following = false
+                }, onVehicle = { v ->
+                    NavigationService.setVehicle(v)
+                    vm.settings.vehicle = v
                 })
                 installed == null || ui.screen == Screen.DOWNLOADS -> DownloadsScreen(vm, ui)
                 ui.screen == Screen.SEARCH -> SearchScreen(vm, ui)
@@ -213,6 +230,11 @@ private fun HomeScreen(vm: AppViewModel, ui: UiState, onRecenter: () -> Unit) {
             BigButton("Casa", Modifier.weight(1f), enabled = home != null) { home?.let(vm::choose) }
             BigButton("Trabajo", Modifier.weight(1f), enabled = work != null) { work?.let(vm::choose) }
         }
+        // ETA estimada desde la posición actual, recalculada cada pocos minutos.
+        Row {
+            Text(ui.etas["Casa"] ?: "", Modifier.weight(1f), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.primary)
+            Text(ui.etas["Trabajo"] ?: "", Modifier.weight(1f), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.primary)
+        }
         Spacer(Modifier.height(24.dp))
     }
 }
@@ -227,6 +249,12 @@ private val CATEGORIES = listOf(
 @Composable
 private fun SearchScreen(vm: AppViewModel, ui: UiState) {
     var saving by remember { mutableStateOf<Place?>(null) }
+    // Búsqueda por voz: el resultado pasa como si se hubiera escrito.
+    val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val said = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (said.isNullOrBlank()) vm.searchNote("No entendí el audio. Inténtalo de nuevo.")
+        else vm.onQuery(said)
+    }
     Panel(Modifier.fillMaxSize().padding(8.dp)) {
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -236,7 +264,27 @@ private fun SearchScreen(vm: AppViewModel, ui: UiState) {
                     modifier = Modifier.weight(1f),
                     placeholder = { Text(if (ui.moving) "Detente para escribir" else "Lugar, barrio o \"Cra 54 # 72-80\"") },
                 )
+                Spacer(Modifier.width(8.dp))
+                Panel(Modifier.size(BIG).clickable(enabled = !ui.moving) {
+                    runCatching {
+                        voiceLauncher.launch(
+                            Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-CO")
+                                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                                putExtra(RecognizerIntent.EXTRA_PROMPT, if (ui.pickingStop) "¿Dónde quieres parar?" else "¿A dónde vas?")
+                            },
+                        )
+                    }.onFailure { vm.searchNote("Este teléfono no tiene reconocimiento de voz.") }
+                }) {
+                    Box(contentAlignment = Alignment.Center) { Text("🎤", fontSize = 22.sp) }
+                }
             }
+            if (ui.pickingStop) Text(
+                "Elige la parada: se agrega entre tu posición y el destino.",
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(4.dp),
+            )
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CATEGORIES.forEach { (kind, label) -> OutlinedButton({ vm.searchCategory(kind, label) }) { Text(label) } }
             }
@@ -343,6 +391,21 @@ private fun RoutesScreen(vm: AppViewModel, ui: UiState, map: MapController?) {
 
         Panel(Modifier.fillMaxWidth().align(Alignment.BottomCenter)) {
             Column(Modifier.padding(12.dp).heightIn(max = panelMax).verticalScroll(rememberScrollState())) {
+                // Paradas intermedias: se agregan desde la búsqueda y se quitan con un toque.
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                    OutlinedButton({ vm.addStop() }, enabled = ui.stops.size < 3) { Text("＋ Parada") }
+                    ui.stops.forEachIndexed { i, stop ->
+                        Surface(Modifier.padding(start = 8.dp), shape = RoundedCornerShape(12.dp), tonalElevation = 2.dp) {
+                            Row(
+                                Modifier.clickable { vm.removeStop(i) }.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(stop.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(" ✕", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
                 Text("Vehículo", fontWeight = FontWeight.Bold)
                 Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Vehicle.entries.forEach { vehicle ->
@@ -359,9 +422,18 @@ private fun RoutesScreen(vm: AppViewModel, ui: UiState, map: MapController?) {
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (ui.options.vehicle == Vehicle.MOTO) Text(
+                    "En moto se evitan automáticamente las vías donde está prohibida circular (como la Murillo en Barranquilla).",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Evitar peajes", Modifier.weight(1f))
                     Switch(ui.options.avoidTolls, { vm.setOptions(ui.options.copy(avoidTolls = it)) })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Evitar túneles", Modifier.weight(1f))
+                    Switch(ui.options.avoidTunnels, { vm.setOptions(ui.options.copy(avoidTunnels = it)) })
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Evitar destapadas", Modifier.weight(1f))
@@ -443,7 +515,14 @@ private fun arrow(t: ManeuverType): String = when (t) {
 }
 
 @Composable
-private fun NavigateScreen(vm: AppViewModel, nav: NavState, following: Boolean, onRecenter: () -> Unit) {
+private fun NavigateScreen(
+    vm: AppViewModel,
+    nav: NavState,
+    following: Boolean,
+    onRecenter: () -> Unit,
+    onShowTraveled: () -> Unit,
+    onVehicle: (Vehicle) -> Unit,
+) {
     val route = nav.route
     val p = nav.progress
     Column(Modifier.fillMaxSize().padding(8.dp)) {
@@ -456,7 +535,10 @@ private fun NavigateScreen(vm: AppViewModel, nav: NavState, following: Boolean, 
                     Spacer(Modifier.width(16.dp))
                     Column {
                         Text(SpokenText.distanceShort(p.distanceToNextManeuverM), fontSize = 34.sp, fontWeight = FontWeight.Bold)
-                        Text(m.streetNames.firstOrNull() ?: m.instruction, fontSize = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        // Con varias vías se nombran todas ("Calle 72 con Carrera 54").
+                        val vias = m.streetNames.takeIf { it.size > 1 }?.joinToString(" con ")
+                            ?: m.streetNames.firstOrNull() ?: m.instruction
+                        Text(vias, fontSize = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 } else Text(if (nav.arrived) "Llegaste" else "Buscando señal GPS…", fontSize = 26.sp, fontWeight = FontWeight.Bold)
             }
@@ -535,6 +617,22 @@ private fun NavigateScreen(vm: AppViewModel, nav: NavState, following: Boolean, 
                     }
                     Button({ vm.stopNavigation() }, Modifier.weight(1f).height(BIG), contentPadding = tight) { Text("Terminar", fontSize = 15.sp, maxLines = 1) }
                 }
+                Spacer(Modifier.height(6.dp))
+                // Segunda fila: reportes de la comunidad propia y controles de la vista.
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton({ NavigationService.reportMark("RETEN") }, Modifier.weight(1f).height(BIG), contentPadding = tight) {
+                        Text("Retén", fontSize = 14.sp, textAlign = TextAlign.Center, maxLines = 1)
+                    }
+                    OutlinedButton({ NavigationService.reportMark("PELIGRO") }, Modifier.weight(1f).height(BIG), contentPadding = tight) {
+                        Text("Peligro", fontSize = 14.sp, textAlign = TextAlign.Center, maxLines = 1)
+                    }
+                    OutlinedButton({ onVehicle(if (nav.vehicle == Vehicle.MOTO) Vehicle.CARRO else Vehicle.MOTO) }, Modifier.weight(1f).height(BIG), contentPadding = tight) {
+                        Text(if (nav.vehicle == Vehicle.MOTO) "A\ncarro" else "A\nmoto", fontSize = 14.sp, textAlign = TextAlign.Center, lineHeight = 16.sp)
+                    }
+                    OutlinedButton(onShowTraveled, Modifier.weight(1f).height(BIG), contentPadding = tight) {
+                        Text("Vista\natrás", fontSize = 14.sp, textAlign = TextAlign.Center, lineHeight = 16.sp)
+                    }
+                }
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -597,7 +695,7 @@ private fun SettingsScreen(vm: AppViewModel) {
             key(tick) {
                 SettingSwitch("Descargar mapas solo con Wi‑Fi", s.wifiOnly) { s.wifiOnly = it; tick++ }
                 SettingSwitch("Pantalla encendida al navegar", s.keepScreenOn) { s.keepScreenOn = it; tick++ }
-                Text("Modo noche: " + when (s.nightMode) { "on" -> "siempre"; "off" -> "nunca"; else -> "automático (6 p. m. a 6 a. m.)" })
+                Text("Modo noche: " + when (s.nightMode) { "on" -> "siempre"; "off" -> "nunca"; else -> "automático (según la hora del sol)" })
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("auto" to "Auto", "on" to "Siempre", "off" to "Nunca").forEach { (k, l) ->
                         OutlinedButton({ s.nightMode = k; tick++ }) { Text(l) }
@@ -624,6 +722,16 @@ private fun SettingsScreen(vm: AppViewModel) {
             val app = context.applicationContext as GpsApplication
             Text("Historial de velocidades: ${app.speeds.history.size} tramos aprendidos (solo en este teléfono).", fontSize = 14.sp)
             OutlinedButton({ app.speeds.clear(); tick++ }, Modifier.fillMaxWidth()) { Text("Borrar historial de velocidades") }
+            HorizontalDivider()
+            // Retenes y zonas peligrosas reportados por el usuario: se ven, se quitan uno a uno o se borran todos.
+            Text("Retenes y zonas peligrosas: ${app.marks.all().size} reportados", fontWeight = FontWeight.Bold)
+            app.marks.all().take(10).forEach { m ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${m.label} · %.5f, %.5f".format(m.lat, m.lon), Modifier.weight(1f), fontSize = 14.sp)
+                    TextButton({ app.marks.remove(m); tick++ }) { Text("Quitar", color = MaterialTheme.colorScheme.error) }
+                }
+            }
+            OutlinedButton({ app.marks.clear(); tick++ }, Modifier.fillMaxWidth()) { Text("Borrar retenes y zonas peligrosas") }
             OutlinedButton({ vm.go(Screen.DOWNLOADS) }, Modifier.fillMaxWidth()) { Text("Mapas descargados") }
             HorizontalDivider()
             Text("Privacidad: la app no envía tu ubicación a ningún servidor. Solo usa Internet para descargar el mapa.", fontSize = 14.sp)
@@ -657,11 +765,24 @@ private fun FavoritesScreen(vm: AppViewModel) {
                     val saved = listOfNotNull(vm.places.home, vm.places.work) + vm.places.favorites
                     item { Section("Favoritos") }
                     items(saved) { p -> ResultRow(p.name, p.detail, null, onLong = { vm.places.removeFavorite(p); tick++ }) { vm.choose(p) } }
+                    val viajes = vm.trips.all()
+                    if (viajes.isNotEmpty()) {
+                        item { Section("Viajes") }
+                        items(viajes.take(15)) { t ->
+                            val vehiculo = if (t.vehicle == "MOTO") "moto" else "carro"
+                            ResultRow(
+                                t.destName,
+                                "%.1f km · %s · %s".format(t.distanceM / 1000.0, SpokenText.duration(t.durationS), vehiculo),
+                                null,
+                            ) { vm.choose(Destination(t.destName, "Desde un viaje anterior", t.point)) }
+                        }
+                    }
                     item { Section("Destinos recientes") }
                     itemsIndexed(vm.places.recents) { _, p -> ResultRow(p.name, p.detail, null) { vm.choose(p) } }
                 }
             }
             OutlinedButton({ vm.places.clearHistory(); tick++ }, Modifier.fillMaxWidth()) { Text("Borrar destinos recientes") }
+            OutlinedButton({ vm.trips.clear(); tick++ }, Modifier.fillMaxWidth()) { Text("Borrar historial de viajes") }
         }
     }
 }

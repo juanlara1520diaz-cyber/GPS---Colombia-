@@ -92,6 +92,11 @@ data class RouteOptions(
     val avoidTolls: Boolean = false,
     /** Evitar trochas/destapadas. */
     val avoidUnpaved: Boolean = true,
+    /**
+     * Evitar túneles. Valhalla no tiene una opción directa; como casi todos los túneles de la
+     * región están en vías rápidas/primarias, se penalizan esas vías (factor, no prohibición).
+     */
+    val avoidTunnels: Boolean = false,
     /** Perfil para una ruta alternativa por vías principales. */
     val preferHighways: Boolean = false,
     /** Perfil para una ruta alternativa por barrios/vías urbanas. */
@@ -101,4 +106,6 @@ data class RouteOptions(
     /** Calcula perfiles extra (corta, barrios, carretera) para comparar muchas rutas. */
     val exploreAlternates: Boolean = false,
     val excluded: List<LatLon> = emptyList(),
+    /** Solo para el reintento interno: ignora las restricciones de moto (origen o destino sobre una vía prohibida). */
+    val ignoreMotoRestrictions: Boolean = false,
 )

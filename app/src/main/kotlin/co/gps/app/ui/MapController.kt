@@ -52,6 +52,21 @@ class MapController(val map: MapLibreMap, private val style: Style) {
         map.moveCamera(CameraUpdateFactory.newLatLngBounds(b, padding))
     }
 
+    /** Vista atrás: encuadra la parte de la ruta ya recorrida hasta [distanceAlongM]. */
+    fun showTraveled(route: Route, distanceAlongM: Double) {
+        val pts = route.shape.points
+        val cumulative = route.shape.cumulative
+        if (pts.size < 2 || cumulative.size != pts.size) return
+        val upto = cumulative.indexOfFirst { it >= distanceAlongM }.takeIf { it >= 0 } ?: pts.lastIndex
+        val part = pts.take((upto + 1).coerceAtLeast(2))
+        if (part.size < 2) return
+        val b = LatLngBounds.Builder()
+        part.forEach { b.include(LatLng(it.lat, it.lon)) }
+        val h = map.height.toInt().coerceAtLeast(1)
+        val side = (map.width * 0.08f).toInt()
+        map.animateCamera(CameraUpdateFactory.newLatLngBounds(b.build(), side, (h * 0.14).toInt(), side, (h * 0.30).toInt()), 700)
+    }
+
     /** Vista de conducción: centrada adelante del vehículo, girada según el rumbo e inclinada. */
     fun follow(p: LatLon, bearing: Double, tilt: Double = 50.0, zoom: Double = 16.5) {
         val pos = CameraPosition.Builder()

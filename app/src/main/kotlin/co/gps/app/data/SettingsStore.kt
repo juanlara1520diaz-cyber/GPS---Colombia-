@@ -28,6 +28,11 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean("avoid_unpaved", true)
         set(v) = prefs.edit().putBoolean("avoid_unpaved", v).apply()
 
+    /** Evitar túneles (se penalizan las vías rápidas y primarias donde casi todos están). */
+    var avoidTunnels: Boolean
+        get() = prefs.getBoolean("avoid_tunnels", false)
+        set(v) = prefs.edit().putBoolean("avoid_tunnels", v).apply()
+
     /** Modo nocturno: "auto" (por hora), "on" u "off". */
     var nightMode: String
         get() = prefs.getString("night", "auto")!!
