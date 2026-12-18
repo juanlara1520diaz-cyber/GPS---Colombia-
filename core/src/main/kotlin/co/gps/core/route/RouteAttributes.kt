@@ -123,7 +123,7 @@ class RouteAttributes(val route: Route, val edges: List<Edge>) {
         )
 
         /** Petición /trace_attributes para la forma de la ruta (coincidencia exacta "edge_walk"). */
-        fun request(route: Route, costing: String = "motorcycle"): String = buildJsonObject {
+        fun request(route: Route, costing: String = Vehicle.MOTO.costing): String = buildJsonObject {
             put("encoded_polyline", Geo.encodePolyline(route.shape.points, 6))
             put("shape_match", "edge_walk")
             put("costing", costing)

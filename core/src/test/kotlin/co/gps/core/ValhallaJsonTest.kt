@@ -5,6 +5,7 @@ import co.gps.core.route.ManeuverType
 import co.gps.core.route.RouteOptions
 import co.gps.core.route.RoutingException
 import co.gps.core.route.ValhallaJson
+import co.gps.core.route.Vehicle
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -38,7 +39,32 @@ class ValhallaJsonTest {
         assertEquals(0.0, moto["use_tolls"]!!.jsonPrimitive.content.toDouble())
         assertEquals(true, moto["exclude_tolls"]!!.jsonPrimitive.content.toBoolean())
         assertEquals(2, req["locations"]!!.jsonArray.size)
-        assertEquals(2, req["alternates"]!!.jsonPrimitive.content.toInt())
+        assertEquals(4, req["alternates"]!!.jsonPrimitive.content.toInt())
+    }
+
+    @Test fun `la peticion puede usar carro y perfiles de ruta`() {
+        val req = Json.parseToJsonElement(
+            ValhallaJson.routeRequest(
+                listOf(LatLon(10.9, -74.8), LatLon(11.0, -74.9)),
+                RouteOptions(vehicle = Vehicle.CARRO, preferLocalRoads = true),
+            ),
+        ).jsonObject
+        assertEquals("auto", req["costing"]!!.jsonPrimitive.content)
+        val carro = req["costing_options"]!!.jsonObject["auto"]!!.jsonObject
+        assertEquals(0.0, carro["use_highways"]!!.jsonPrimitive.content.toDouble())
+        assertEquals(0.8, carro["use_living_streets"]!!.jsonPrimitive.content.toDouble())
+    }
+
+    @Test fun `el perfil por carretera favorece vias principales`() {
+        val req = Json.parseToJsonElement(
+            ValhallaJson.routeRequest(
+                listOf(LatLon(10.9, -74.8), LatLon(11.0, -74.9)),
+                RouteOptions(preferHighways = true),
+            ),
+        ).jsonObject
+        val moto = req["costing_options"]!!.jsonObject["motorcycle"]!!.jsonObject
+        assertEquals(1.0, moto["use_highways"]!!.jsonPrimitive.content.toDouble())
+        assertEquals(0.0, moto["use_living_streets"]!!.jsonPrimitive.content.toDouble())
     }
 
     @Test fun `con paradas no pide alternativas`() {

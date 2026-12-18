@@ -50,7 +50,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _ui = MutableStateFlow(
         UiState(
             installed = g.maps.installed.value,
-            options = RouteOptions(avoidTolls = g.settings.avoidTolls, avoidUnpaved = g.settings.avoidUnpaved),
+            options = RouteOptions(
+                vehicle = g.settings.vehicle,
+                avoidTolls = g.settings.avoidTolls,
+                avoidUnpaved = g.settings.avoidUnpaved,
+                exploreAlternates = true,
+            ),
             screen = if (g.maps.installed.value == null) Screen.DOWNLOADS else Screen.HOME,
         ),
     )
@@ -106,7 +111,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setOptions(options: RouteOptions) {
         g.settings.avoidTolls = options.avoidTolls
         g.settings.avoidUnpaved = options.avoidUnpaved
-        _ui.update { it.copy(options = options) }
+        g.settings.vehicle = options.vehicle
+        _ui.update { it.copy(options = options.copy(exploreAlternates = true)) }
         if (_ui.value.destination != null) computeRoutes()
     }
 

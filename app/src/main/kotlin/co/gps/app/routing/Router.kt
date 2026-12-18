@@ -8,6 +8,7 @@ import co.gps.core.route.RouteAttributes
 import co.gps.core.route.RouteOptions
 import co.gps.core.route.RoutingException
 import co.gps.core.route.ValhallaJson
+import co.gps.core.route.Vehicle
 import com.valhalla.config.ValhallaConfigBuilder
 import com.valhalla.valhalla.Valhalla
 import com.valhalla.valhalla.ValhallaException
@@ -37,14 +38,64 @@ class Router(private val context: Context, private val maps: MapStore) {
         return valhalla!!
     }
 
-    /** Calcula la ruta principal y, si se pidieron, las alternativas. */
+    /**
+     * Calcula la ruta principal y, si se pidieron, alternativas. En modo explorador agrega
+     * perfiles distintos (corta, por barrios, por carretera) para que el usuario compare
+     * caminos realmente diferentes, no solo variaciones pequeñas de la misma ruta.
+     */
     suspend fun route(stops: List<LatLon>, options: RouteOptions): List<Route> = withContext(Dispatchers.Default) {
-        try {
-            routeOnce(stops, options)
-        } catch (e: RoutingException) {
-            // Si no hay ningún camino sin peaje, se calcula el normal; la pantalla mostrará "Pasa por peaje".
-            if (options.avoidTolls) routeOnce(stops, options.copy(avoidTolls = false)) else throw e
+        val main = routeWithFallback(stops, options.copy(exploreAlternates = false))
+            .mapIndexed { i, r -> r.copy(profile = if (i == 0) "Recomendada" else "Alternativa ${i + 1}") }
+        if (!options.exploreAlternates || stops.size != 2) return@withContext main
+
+        val profiles = listOf(
+            "Corta" to options.copy(
+                shortest = true, preferHighways = false, preferLocalRoads = false,
+                alternates = 0, exploreAlternates = false,
+            ),
+            "Por barrios" to options.copy(
+                shortest = false, preferHighways = false, preferLocalRoads = true,
+                alternates = 0, exploreAlternates = false,
+            ),
+            "Por carretera" to options.copy(
+                shortest = false, preferHighways = true, preferLocalRoads = false,
+                alternates = 0, exploreAlternates = false,
+            ),
+        )
+        val out = main.toMutableList()
+        for ((label, profileOptions) in profiles) {
+            if (out.size >= MAX_EXPLORER_ROUTES) break
+            if (label == "Corta" && options.shortest) continue
+            if (label == "Por barrios" && options.preferLocalRoads) continue
+            if (label == "Por carretera" && options.preferHighways) continue
+            val found = runCatching {
+                routeWithFallback(stops, profileOptions).first().copy(profile = label)
+            }.getOrNull() ?: continue
+            if (out.none { sameRoute(it, found) }) out.add(found)
         }
+        out
+    }
+
+    private suspend fun routeWithFallback(stops: List<LatLon>, options: RouteOptions): List<Route> = try {
+        routeOnce(stops, options)
+    } catch (e: RoutingException) {
+        // Si no hay ningún camino sin peaje, se calcula el normal; la pantalla mostrará "Pasa por peaje".
+        if (options.avoidTolls) routeOnce(stops, options.copy(avoidTolls = false)) else throw e
+    }
+
+    private fun sameRoute(a: Route, b: Route): Boolean =
+        kotlin.math.abs(a.lengthM - b.lengthM) < 80.0 && routeSignature(a) == routeSignature(b)
+
+    private fun routeSignature(r: Route): String {
+        val pts = r.shape.points
+        if (pts.size < 2) return r.stops.joinToString(";") { "${it.lat},${it.lon}" }
+        val step = maxOf(1, pts.size / 24)
+        return pts.filterIndexed { i, _ -> i % step == 0 }
+            .joinToString(";") { "%.4f,%.4f".format(it.lat, it.lon) }
+    }
+
+    private companion object {
+        const val MAX_EXPLORER_ROUTES = 7
     }
 
     private suspend fun routeOnce(stops: List<LatLon>, options: RouteOptions): List<Route> =
@@ -62,9 +113,9 @@ class Router(private val context: Context, private val maps: MapStore) {
      * Atributos del mapa a lo largo de la ruta (límites de velocidad, peajes, densidad urbana).
      * Si falla, devuelve null: la navegación sigue sin esos avisos.
      */
-    suspend fun attributes(route: Route): RouteAttributes? = withContext(Dispatchers.Default) {
+    suspend fun attributes(route: Route, vehicle: Vehicle = Vehicle.MOTO): RouteAttributes? = withContext(Dispatchers.Default) {
         lock.withLock {
-            runCatching { RouteAttributes.parse(route, engine().traceAttributesRaw(RouteAttributes.request(route))) }.getOrNull()
+            runCatching { RouteAttributes.parse(route, engine().traceAttributesRaw(RouteAttributes.request(route, vehicle.costing))) }.getOrNull()
         }
     }
 

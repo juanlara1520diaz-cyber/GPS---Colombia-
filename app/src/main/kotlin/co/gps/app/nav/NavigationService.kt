@@ -28,6 +28,7 @@ import co.gps.core.nav.RouteTracker
 import co.gps.core.route.Route
 import co.gps.core.route.RouteAttributes
 import co.gps.core.route.RouteOptions
+import co.gps.core.route.Vehicle
 import co.gps.core.voice.Announcer
 import co.gps.core.voice.SpokenText
 import co.gps.core.voice.VoiceMode
@@ -53,6 +54,8 @@ data class NavState(
     val error: String? = null,
     /** Puntos marcados por el usuario como cerrados en este viaje: el recálculo los evita. */
     val closures: List<LatLon> = emptyList(),
+    /** Vehículo elegido para esta navegación. */
+    val vehicle: Vehicle = Vehicle.MOTO,
     /** Límite de velocidad del tramo actual según el mapa (km/h), o null si no está etiquetado. */
     val speedLimitKmh: Int? = null,
     /** Segundos restantes corregidos con el historial propio (null = sin historial aplicable). */
@@ -77,7 +80,7 @@ class NavigationService : LifecycleService() {
 
         fun start(context: Context, route: Route, options: RouteOptions) {
             pendingRoute = route
-            pendingOptions = options.copy(alternates = 0)
+            pendingOptions = options.copy(alternates = 0, exploreAlternates = false)
             context.startForegroundService(Intent(context, NavigationService::class.java))
         }
 
@@ -121,7 +124,7 @@ class NavigationService : LifecycleService() {
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "gps:navegacion")
             .apply { acquire(6 * 60 * 60 * 1000L) }
         val mode = app.settings.voiceMode
-        _state.value = NavState(active = true, route = route, voiceMode = mode)
+        _state.value = NavState(active = true, route = route, voiceMode = mode, vehicle = pendingOptions.vehicle)
         begin(route, announceStart = true)
         lifecycleScope.launch { gnss.fixes().collect { onFix(it) } }
         lifecycleScope.launch { watchdog() }
@@ -141,7 +144,7 @@ class NavigationService : LifecycleService() {
         deviation.reset()
         // Límites, peajes y zona urbana: se consultan aparte para no retrasar el arranque.
         lifecycleScope.launch {
-            val attrs = app.router.attributes(route)
+            val attrs = app.router.attributes(route, _state.value.vehicle)
             if (announcer === a) {
                 a.attributes = attrs; attributes = attrs
                 edgeTimer = attrs?.let { EdgeTimer(it) }
