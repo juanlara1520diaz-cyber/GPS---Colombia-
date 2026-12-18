@@ -2,9 +2,11 @@ package co.gps.app
 
 import android.app.Application
 import co.gps.app.data.MapStore
+import co.gps.app.data.MarksStore
 import co.gps.app.data.PlacesStore
 import co.gps.app.data.SettingsStore
 import co.gps.app.data.SpeedHistoryStore
+import co.gps.app.data.TripsStore
 import co.gps.app.routing.Router
 import co.gps.app.search.SearchIndex
 import org.maplibre.android.MapLibre
