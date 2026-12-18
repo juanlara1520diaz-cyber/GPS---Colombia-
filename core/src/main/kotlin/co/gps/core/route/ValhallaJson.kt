@@ -58,6 +58,12 @@ object ValhallaJson {
                         put("use_highways", 0.0)
                         put("use_primary", 0.2)
                     }
+                    // Evitar túneles: Valhalla no los excluye directamente; se penalizan las vías
+                    // rápidas y primarias, donde está casi todo túnel de la región.
+                    if (options.avoidTunnels && !options.preferHighways) {
+                        put("use_highways", 0.0)
+                        put("use_primary", 0.0)
+                    }
                     if (options.preferHighways) {
                         put("use_highways", 1.0)
                         put("use_living_streets", 0.0)

@@ -53,6 +53,18 @@ class ValhallaJsonTest {
         assertFalse(carro.containsKey("use_highways"))
     }
 
+    @Test fun `evitar tuneles penaliza las vias rapidas y primarias`() {
+        val req = Json.parseToJsonElement(
+            ValhallaJson.routeRequest(
+                listOf(LatLon(10.9, -74.8), LatLon(11.0, -74.9)),
+                RouteOptions(vehicle = Vehicle.CARRO, avoidTunnels = true),
+            ),
+        ).jsonObject
+        val carro = req["costing_options"]!!.jsonObject["auto"]!!.jsonObject
+        assertEquals(0.0, carro["use_highways"]!!.jsonPrimitive.content.toDouble())
+        assertEquals(0.0, carro["use_primary"]!!.jsonPrimitive.content.toDouble())
+    }
+
     @Test fun `la peticion puede usar carro y perfiles de ruta`() {
         val req = Json.parseToJsonElement(
             ValhallaJson.routeRequest(
