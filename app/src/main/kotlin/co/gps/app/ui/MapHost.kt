@@ -12,6 +12,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import co.gps.core.geo.LatLon
 import co.gps.core.maps.MapStyle
+import com.mapbox.android.gestures.MoveGestureDetector
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 
@@ -25,6 +26,7 @@ fun MapHost(
     night: Boolean,
     modifier: Modifier = Modifier,
     onLongPress: (LatLon) -> Unit,
+    onUserPan: () -> Unit = {},
     onReady: (MapController) -> Unit,
 ) {
     val context = LocalContext.current
@@ -32,6 +34,8 @@ fun MapHost(
     // El toque largo se registra una sola vez aunque el estilo se recargue (día/noche).
     val longPress = remember { mutableStateOf(onLongPress) }
     longPress.value = onLongPress
+    val userPan = remember { mutableStateOf(onUserPan) }
+    userPan.value = onUserPan
     val listenerAdded = remember { mutableStateOf(false) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
 
@@ -59,6 +63,13 @@ fun MapHost(
             map.setStyle(Style.Builder().fromJson(json)) { style -> onReady(MapController(map, style)) }
             if (!listenerAdded.value) {
                 map.addOnMapLongClickListener { p -> longPress.value(LatLon(p.latitude, p.longitude)); true }
+                // Cuando el usuario arrastra el mapa, la navegación deja de centrar la cámara
+                // hasta que pida volver a su posición (estilo Waze).
+                map.addOnMoveListener(object : org.maplibre.android.maps.MapLibreMap.OnMoveListener {
+                    override fun onMoveBegin(detector: MoveGestureDetector) { userPan.value() }
+                    override fun onMove(detector: MoveGestureDetector) = Unit
+                    override fun onMoveEnd(detector: MoveGestureDetector) = Unit
+                })
                 listenerAdded.value = true
             }
         }

@@ -38,8 +38,19 @@ class ValhallaJsonTest {
         val moto = req["costing_options"]!!.jsonObject["motorcycle"]!!.jsonObject
         assertEquals(0.0, moto["use_tolls"]!!.jsonPrimitive.content.toDouble())
         assertEquals(true, moto["exclude_tolls"]!!.jsonPrimitive.content.toBoolean())
+        // Moto: por defecto evita las vías rápidas (factor, no prohibición).
+        assertEquals(0.0, moto["use_highways"]!!.jsonPrimitive.content.toDouble())
+        assertEquals(0.2, moto["use_primary"]!!.jsonPrimitive.content.toDouble())
         assertEquals(2, req["locations"]!!.jsonArray.size)
         assertEquals(4, req["alternates"]!!.jsonPrimitive.content.toInt())
+    }
+
+    @Test fun `la peticion de carro no evita las vias rapidas por defecto`() {
+        val req = Json.parseToJsonElement(
+            ValhallaJson.routeRequest(listOf(LatLon(10.9, -74.8), LatLon(11.0, -74.9)), RouteOptions(vehicle = Vehicle.CARRO)),
+        ).jsonObject
+        val carro = req["costing_options"]!!.jsonObject["auto"]!!.jsonObject
+        assertFalse(carro.containsKey("use_highways"))
     }
 
     @Test fun `la peticion puede usar carro y perfiles de ruta`() {
