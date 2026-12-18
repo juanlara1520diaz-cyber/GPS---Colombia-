@@ -15,6 +15,8 @@ class GpsApplication : Application() {
     lateinit var places: PlacesStore; private set
     lateinit var settings: SettingsStore; private set
     lateinit var speeds: SpeedHistoryStore; private set
+    lateinit var marks: MarksStore; private set
+    lateinit var trips: TripsStore; private set
     val router: Router by lazy { Router(this, maps) }
     val search: SearchIndex by lazy { SearchIndex(maps) }
 
@@ -25,5 +27,7 @@ class GpsApplication : Application() {
         places = PlacesStore(filesDir)
         settings = SettingsStore(this)
         speeds = SpeedHistoryStore(filesDir)
+        marks = MarksStore(filesDir)
+        trips = TripsStore(filesDir)
     }
 }

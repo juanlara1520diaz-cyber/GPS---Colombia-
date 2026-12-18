@@ -106,4 +106,6 @@ data class RouteOptions(
     /** Calcula perfiles extra (corta, barrios, carretera) para comparar muchas rutas. */
     val exploreAlternates: Boolean = false,
     val excluded: List<LatLon> = emptyList(),
+    /** Solo para el reintento interno: ignora las restricciones de moto (origen o destino sobre una vía prohibida). */
+    val ignoreMotoRestrictions: Boolean = false,
 )

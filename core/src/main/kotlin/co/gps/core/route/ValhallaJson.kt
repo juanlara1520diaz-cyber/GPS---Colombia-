@@ -77,9 +77,13 @@ object ValhallaJson {
                     if (options.shortest) put("shortest", true)
                 }
             }
-            if (options.excluded.isNotEmpty()) {
+            // Moto: además de los puntos que pida el usuario, se excluyen los tramos donde
+            // la moto no puede circular por norma local (p. ej. la Murillo en Barranquilla).
+            val excluded = if (costing == "motorcycle" && !options.ignoreMotoRestrictions)
+                options.excluded + MotoRestrictions.barranquilla else options.excluded
+            if (excluded.isNotEmpty()) {
                 putJsonArray("exclude_locations") {
-                    options.excluded.forEach { p -> addJsonObject { put("lat", p.lat); put("lon", p.lon) } }
+                    excluded.forEach { p -> addJsonObject { put("lat", p.lat); put("lon", p.lon) } }
                 }
             }
             if (options.alternates > 0 && stops.size == 2) put("alternates", options.alternates)

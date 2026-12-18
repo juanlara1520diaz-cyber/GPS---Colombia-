@@ -81,8 +81,15 @@ class Router(private val context: Context, private val maps: MapStore) {
     private suspend fun routeWithFallback(stops: List<LatLon>, options: RouteOptions): List<Route> = try {
         routeOnce(stops, options)
     } catch (e: RoutingException) {
-        // Si no hay ningún camino sin peaje, se calcula el normal; la pantalla mostrará "Pasa por peaje".
-        if (options.avoidTolls) routeOnce(stops, options.copy(avoidTolls = false)) else throw e
+        when {
+            // Si no hay ningún camino sin peaje, se calcula el normal; la pantalla mostrará "Pasa por peaje".
+            options.avoidTolls -> routeOnce(stops, options.copy(avoidTolls = false))
+            // Si el origen o el destino quedan sobre una vía prohibida para moto (p. ej. la Murillo),
+            // se reintenta sin esas exclusiones: mejor una ruta por ahí que ninguna ruta.
+            options.vehicle == Vehicle.MOTO && !options.ignoreMotoRestrictions ->
+                routeOnce(stops, options.copy(ignoreMotoRestrictions = true))
+            else -> throw e
+        }
     }
 
     private fun sameRoute(a: Route, b: Route): Boolean =

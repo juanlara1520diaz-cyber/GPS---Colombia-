@@ -98,9 +98,24 @@ class MainActivity : ComponentActivity() {
         "on" -> true
         "off" -> false
         else -> {
-            val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-            // En Colombia el sol sale ~5:45 y se pone ~18:00 todo el año.
-            h < 6 || h >= 18 || systemDark && (h < 7 || h >= 17)
+            val cal = Calendar.getInstance()
+            // Amanecer y atardecer aproximados en Barranquilla por mes (hora local, 5.75 = 5:45).
+            val (sunrise, sunset) = when (cal.get(Calendar.MONTH)) {
+                Calendar.JANUARY -> 6.25 to 17.9
+                Calendar.FEBRUARY -> 6.25 to 18.0
+                Calendar.MARCH -> 6.0 to 18.1
+                Calendar.APRIL -> 5.75 to 18.2
+                Calendar.MAY -> 5.6 to 18.3
+                Calendar.JUNE -> 5.6 to 18.4
+                Calendar.JULY -> 5.65 to 18.4
+                Calendar.AUGUST -> 5.7 to 18.25
+                Calendar.SEPTEMBER -> 5.75 to 18.0
+                Calendar.OCTOBER -> 5.8 to 17.8
+                Calendar.NOVEMBER -> 5.9 to 17.7
+                else -> 6.1 to 17.6
+            }
+            val h = cal.get(Calendar.HOUR_OF_DAY) + cal.get(Calendar.MINUTE) / 60.0
+            h < sunrise - 0.5 || h >= sunset + 0.5 || systemDark && (h < sunrise || h >= sunset)
         }
     }
 }

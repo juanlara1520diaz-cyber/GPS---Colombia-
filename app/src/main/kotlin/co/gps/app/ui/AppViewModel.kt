@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import co.gps.app.GpsApplication
 import co.gps.app.data.SavedPlace
+import co.gps.app.data.Trip
 import co.gps.app.nav.NavigationService
 import co.gps.app.search.Place
 import co.gps.core.geo.LatLon
@@ -12,6 +13,7 @@ import co.gps.core.maps.Manifest
 import co.gps.core.nav.Fix
 import co.gps.core.route.Route
 import co.gps.core.route.RouteOptions
+import co.gps.core.voice.SpokenText
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +38,12 @@ data class UiState(
     val routing: Boolean = false,
     val routeError: String? = null,
     val options: RouteOptions = RouteOptions(),
+    /** Paradas intermedias entre el origen y el destino (multidestino). */
+    val stops: List<Destination> = emptyList(),
+    /** true: el próximo lugar elegido en la búsqueda se agrega como parada. */
+    val pickingStop: Boolean = false,
+    /** ETA estimada desde la posición actual a Casa/Trabajo: "Casa" to "≈12 min". */
+    val etas: Map<String, String> = emptyMap(),
     val installed: Manifest? = null,
     val downloadProgress: Pair<Long, Long>? = null,
     val downloadMessage: String? = null,
@@ -54,6 +62,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 vehicle = g.settings.vehicle,
                 avoidTolls = g.settings.avoidTolls,
                 avoidUnpaved = g.settings.avoidUnpaved,
+                avoidTunnels = g.settings.avoidTunnels,
                 exploreAlternates = true,
             ),
             screen = if (g.maps.installed.value == null) Screen.DOWNLOADS else Screen.HOME,
@@ -64,6 +73,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     val places get() = g.places
     val settings get() = g.settings
+    val trips get() = g.trips
+
+    private var lastEtaAt = 0L
 
     init {
         viewModelScope.launch { g.maps.installed.collect { m -> _ui.update { it.copy(installed = m) } } }
@@ -74,12 +86,43 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun back() = _ui.update {
         when (it.screen) {
             Screen.ROUTES -> it.copy(screen = Screen.SEARCH, routes = emptyList(), routeError = null)
+            Screen.SEARCH -> if (it.pickingStop) it.copy(pickingStop = false, screen = Screen.ROUTES)
+                else it.copy(screen = Screen.HOME)
             Screen.NAVIGATE -> it
             else -> it.copy(screen = Screen.HOME)
         }
     }
 
-    fun onFix(fix: Fix) = _ui.update { it.copy(fix = fix) }
+    fun onFix(fix: Fix) {
+        _ui.update { it.copy(fix = fix) }
+        maybeUpdateEtas(fix)
+    }
+
+    /** ETA a Casa y Trabajo desde la posición actual; se recalcula como máximo cada 5 minutos. */
+    private fun maybeUpdateEtas(fix: Fix) {
+        if (g.maps.installed.value == null) return
+        val now = System.currentTimeMillis()
+        if (now - lastEtaAt < 5 * 60_000) return
+        val targets = listOfNotNull(
+            g.places.home?.let { "Casa" to it.point },
+            g.places.work?.let { "Trabajo" to it.point },
+        )
+        if (targets.isEmpty()) return
+        lastEtaAt = now
+        viewModelScope.launch {
+            val out = LinkedHashMap<String, String>()
+            for ((label, point) in targets) {
+                runCatching {
+                    val r = g.router.route(
+                        listOf(fix.position, point),
+                        _ui.value.options.copy(alternates = 0, exploreAlternates = false),
+                    )
+                    out[label] = "≈ " + SpokenText.duration(r.first().durationS)
+                }
+            }
+            if (out.isNotEmpty()) _ui.update { it.copy(etas = out) }
+        }
+    }
 
     fun onQuery(text: String) {
         _ui.update { it.copy(query = text) }
@@ -103,14 +146,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun choose(saved: SavedPlace) = choose(Destination(saved.name, saved.detail, saved.point))
 
     fun choose(dest: Destination) {
+        if (_ui.value.pickingStop) {
+            _ui.update { it.copy(stops = it.stops + dest, pickingStop = false, screen = Screen.ROUTES) }
+            computeRoutes()
+            return
+        }
         g.places.addRecent(SavedPlace(dest.name, dest.detail, dest.point.lat, dest.point.lon))
-        _ui.update { it.copy(destination = dest, screen = Screen.ROUTES, routes = emptyList(), routeError = null) }
+        _ui.update { it.copy(destination = dest, stops = emptyList(), screen = Screen.ROUTES, routes = emptyList(), routeError = null) }
         computeRoutes()
     }
+
+    /** El próximo lugar elegido en la búsqueda se agrega como parada intermedia. */
+    fun addStop() = _ui.update { it.copy(pickingStop = true, screen = Screen.SEARCH) }
+
+    fun removeStop(i: Int) {
+        _ui.update { it.copy(stops = it.stops.filterIndexed { idx, _ -> idx != i }) }
+        computeRoutes()
+    }
+
+    fun searchNote(text: String?) = _ui.update { it.copy(searchNote = text) }
 
     fun setOptions(options: RouteOptions) {
         g.settings.avoidTolls = options.avoidTolls
         g.settings.avoidUnpaved = options.avoidUnpaved
+        g.settings.avoidTunnels = options.avoidTunnels
         g.settings.vehicle = options.vehicle
         _ui.update { it.copy(options = options.copy(exploreAlternates = true)) }
         if (_ui.value.destination != null) computeRoutes()
@@ -127,7 +186,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(routing = true, routeError = null) }
         viewModelScope.launch {
             try {
-                val routes = g.router.route(listOf(origin, dest.point), s.options)
+                val points = listOf(origin) + s.stops.map { it.point } + dest.point
+                val routes = g.router.route(points, s.options)
                 _ui.update { it.copy(routes = routes, selected = 0, routing = false) }
             } catch (e: Exception) {
                 _ui.update { it.copy(routing = false, routeError = e.message ?: "No se pudo calcular la ruta") }
@@ -145,8 +205,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun stopNavigation() {
+        // Guarda el viaje en el historial antes de parar (distancia recorrida y duración real).
+        val nav = NavigationService.state.value
+        nav.route?.let { route ->
+            val progress = nav.progress
+            val distance = progress?.distanceAlongM ?: route.lengthM
+            val duration = (route.durationS - (progress?.durationRemainingS ?: 0.0)).coerceAtLeast(0.0)
+            val end = route.stops.lastOrNull() ?: route.shape.points.lastOrNull()
+            if (distance > 200 && end != null) {
+                g.trips.record(
+                    Trip(
+                        at = System.currentTimeMillis(),
+                        destName = _ui.value.destination?.name ?: "Destino",
+                        destLat = end.lat, destLon = end.lon,
+                        distanceM = distance, durationS = duration, vehicle = nav.vehicle.name,
+                    ),
+                )
+            }
+        }
         NavigationService.stop(getApplication())
-        _ui.update { it.copy(screen = Screen.HOME, routes = emptyList(), destination = null) }
+        _ui.update { it.copy(screen = Screen.HOME, routes = emptyList(), destination = null, stops = emptyList()) }
     }
 
     fun download() {
