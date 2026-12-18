@@ -12,7 +12,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import co.gps.core.geo.LatLon
 import co.gps.core.maps.MapStyle
-import com.mapbox.android.gestures.MoveGestureDetector
+import org.maplibre.android.gestures.MoveGestureDetector
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 
