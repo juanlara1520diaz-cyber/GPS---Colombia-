@@ -48,7 +48,9 @@ class Router(private val context: Context, private val maps: MapStore) {
             .mapIndexed { i, r -> r.copy(profile = if (i == 0) "Recomendada" else "Alternativa ${i + 1}") }
         if (!options.exploreAlternates || stops.size != 2) return@withContext main
 
-        val profiles = listOf(
+        // Con moto no se propone "Por carretera": se priorizan caminos viables para motos,
+        // por barrios y calles (las vías rápidas solo salen si no hay otra opción).
+        val profiles = listOfNotNull(
             "Corta" to options.copy(
                 shortest = true, preferHighways = false, preferLocalRoads = false,
                 alternates = 0, exploreAlternates = false,
@@ -57,10 +59,10 @@ class Router(private val context: Context, private val maps: MapStore) {
                 shortest = false, preferHighways = false, preferLocalRoads = true,
                 alternates = 0, exploreAlternates = false,
             ),
-            "Por carretera" to options.copy(
+            if (options.vehicle != Vehicle.MOTO) "Por carretera" to options.copy(
                 shortest = false, preferHighways = true, preferLocalRoads = false,
                 alternates = 0, exploreAlternates = false,
-            ),
+            ) else null,
         )
         val out = main.toMutableList()
         for ((label, profileOptions) in profiles) {

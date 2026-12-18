@@ -52,6 +52,12 @@ object ValhallaJson {
                     if (options.avoidTolls) put("exclude_tolls", true)
                     // use_tracks evita trochas/destapadas; para moto el valor alto sigue siendo calle, no trocha.
                     put("use_tracks", if (options.avoidUnpaved) 0.0 else 0.5)
+                    // Moto: por defecto evita las vías rápidas (uso restrictivo frecuente en Colombia).
+                    // Es un factor, no una prohibición: si no hay otra vía, Valhalla la usa igual.
+                    if (costing == "motorcycle" && !options.preferHighways) {
+                        put("use_highways", 0.0)
+                        put("use_primary", 0.2)
+                    }
                     if (options.preferHighways) {
                         put("use_highways", 1.0)
                         put("use_living_streets", 0.0)
