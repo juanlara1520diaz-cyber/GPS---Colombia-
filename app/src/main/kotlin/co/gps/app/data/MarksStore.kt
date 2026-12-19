@@ -48,6 +48,7 @@ class MarksStore(dir: File) {
     }
 
     /** Marcas a menos de [radiusM] metros de [p], de cualquier tipo o de uno solo. */
+    @Synchronized // la navegación lee mientras otros hilos agregan/quitan: evita ConcurrentModification
     fun near(p: LatLon, radiusM: Double, kind: String? = null): List<Mark> =
         data.marks.filter { (kind == null || it.kind == kind) && Geo.distance(it.point, p) <= radiusM }
 

@@ -159,7 +159,12 @@ private fun MapSync(c: MapController?, ui: UiState, nav: NavState, following: Bo
     LaunchedEffect(c, nav.progress, following) {
         val p = nav.progress ?: return@LaunchedEffect
         // Si el usuario arrastró el mapa, la cámara no vuelve sola: toca el botón ◎.
-        if (nav.active && following) c.follow(p.snapped, nav.fix?.bearingDeg ?: p.routeBearing)
+        // Autozoom por velocidad (como Waze): cerca 17, crucero 16.2, rápido 15.3.
+        if (nav.active && following) {
+            val kmh = (nav.fix?.speedMps ?: 0.0) * 3.6
+            val zoom = when { kmh < 25.0 -> 17.0; kmh < 55.0 -> 16.2; else -> 15.3 }
+            c.follow(p.snapped, nav.fix?.bearingDeg ?: p.routeBearing, zoom = zoom)
+        }
     }
     var centered by remember { mutableStateOf(false) }
     LaunchedEffect(c, ui.fix != null) {
@@ -554,6 +559,8 @@ private fun NavigateScreen(
             }
         }
         when {
+            // Aviso breve de confirmación (retén/peligro/cierre reportado); dura ~4 s.
+            nav.notice != null && System.currentTimeMillis() - nav.noticeAt < 4_000 -> Banner(nav.notice!!)
             nav.rerouting -> Banner("Calculando una nueva ruta…")
             nav.gpsWeak -> Banner("Señal GPS débil: posición estimada")
             nav.error != null -> Banner(nav.error)

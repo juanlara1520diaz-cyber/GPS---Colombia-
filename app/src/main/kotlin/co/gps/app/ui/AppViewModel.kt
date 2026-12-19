@@ -200,13 +200,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun startNavigation() {
         val s = _ui.value
         val route = s.routes.getOrNull(s.selected) ?: return
-        NavigationService.start(getApplication(), route, s.options)
+        NavigationService.start(getApplication(), route, s.options, s.destination?.name)
         _ui.update { it.copy(screen = Screen.NAVIGATE) }
     }
 
     fun stopNavigation() {
         // Guarda el viaje en el historial antes de parar (distancia recorrida y duración real).
+        // Si ya llegó, el servicio lo registró en arrive(): no duplicar.
         val nav = NavigationService.state.value
+        if (nav.arrived) {
+            NavigationService.stop(getApplication())
+            _ui.update { it.copy(screen = Screen.HOME, routes = emptyList(), destination = null, stops = emptyList()) }
+            return
+        }
         nav.route?.let { route ->
             val progress = nav.progress
             val distance = progress?.distanceAlongM ?: route.lengthM

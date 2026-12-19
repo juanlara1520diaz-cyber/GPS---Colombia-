@@ -14,6 +14,7 @@ import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import co.gps.app.GpsApplication
 import co.gps.app.R
+import co.gps.app.data.Trip
 import co.gps.app.location.GnssLocation
 import co.gps.app.ui.MainActivity
 import co.gps.app.voice.Speaker
@@ -63,6 +64,9 @@ data class NavState(
     val speedLimitKmh: Int? = null,
     /** Segundos restantes corregidos con el historial propio (null = sin historial aplicable). */
     val historyRemainingS: Double? = null,
+    /** Aviso breve para la pantalla (p. ej. "Retén reportado"), con su marca de tiempo. */
+    val notice: String? = null,
+    val noticeAt: Long = 0L,
 )
 
 /**
@@ -77,6 +81,7 @@ class NavigationService : LifecycleService() {
 
         private var pendingRoute: Route? = null
         private var pendingOptions = RouteOptions()
+        private var pendingDestName: String? = null
 
         private const val CHANNEL = "navegacion"
         private const val NOTIFICATION_ID = 72
@@ -84,9 +89,10 @@ class NavigationService : LifecycleService() {
         /** Servicio en ejecución, para acciones que necesitan recalcular (cambio de vehículo). */
         private var instance: NavigationService? = null
 
-        fun start(context: Context, route: Route, options: RouteOptions) {
+        fun start(context: Context, route: Route, options: RouteOptions, destName: String? = null) {
             pendingRoute = route
             pendingOptions = options.copy(alternates = 0, exploreAlternates = false)
+            pendingDestName = destName
             context.startForegroundService(Intent(context, NavigationService::class.java))
         }
 
@@ -97,7 +103,14 @@ class NavigationService : LifecycleService() {
         fun setVoiceMode(mode: VoiceMode) = _state.update { it.copy(voiceMode = mode) }
 
         /** Marca un cierre en la posición actual; se evitará en los recálculos de este viaje. */
-        fun reportClosure() = _state.update { s -> s.fix?.let { s.copy(closures = s.closures + it.position) } ?: s }
+        fun reportClosure() = _state.update { s ->
+            if (s.fix == null) s.copy(notice = "Sin posición todavía: espera la señal GPS.", noticeAt = System.currentTimeMillis())
+            else s.copy(
+                closures = s.closures + s.fix.position,
+                notice = "Cierre marcado: la nueva ruta lo evitará.",
+                noticeAt = System.currentTimeMillis(),
+            )
+        }
 
         /**
          * Cambia el vehículo en plena navegación (moto ⇄ carro): se recalcula la ruta con las
@@ -110,7 +123,16 @@ class NavigationService : LifecycleService() {
         }
 
         /** Reporta un retén ("RETEN") o zona peligrosa ("PELIGRO") en la posición actual. */
-        fun reportMark(kind: String) = instance?.reportMarkHere(kind)
+        fun reportMark(kind: String) {
+            val ok = instance?.reportMarkHere(kind) == true
+            val label = if (kind == "RETEN") "Retén reportado" else "Zona peligrosa reportada"
+            _state.update {
+                it.copy(
+                    notice = if (ok) "$label. Gracias por avisar." else "Sin posición todavía: espera la señal GPS.",
+                    noticeAt = System.currentTimeMillis(),
+                )
+            }
+        }
     }
 
     private lateinit var speaker: Speaker
@@ -139,6 +161,8 @@ class NavigationService : LifecycleService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
         val route = pendingRoute ?: run { stopSelf(); return START_NOT_STICKY }
+        // Si ya navegamos, ignorar: reentrar duplicaría las lecturas GPS y el watchdog.
+        if (_state.value.active) return START_NOT_STICKY
         ServiceCompat.startForeground(
             this, NOTIFICATION_ID, notification("Iniciando navegación", ""),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION,
@@ -247,10 +271,11 @@ class NavigationService : LifecycleService() {
         }
     }
 
-    /** Guarda una marca (retén/peligro) en la posición actual. */
-    private fun reportMarkHere(kind: String) {
-        val fix = _state.value.fix ?: return
+    /** Guarda una marca (retén/peligro) en la posición actual. false si aún no hay GPS. */
+    private fun reportMarkHere(kind: String): Boolean {
+        val fix = _state.value.fix ?: return false
         app.marks.add(kind, fix.position)
+        return true
     }
 
     /** Recalcula la ruta con el vehículo nuevo tras cambiar moto ⇄ carro en navegación. */
@@ -265,12 +290,20 @@ class NavigationService : LifecycleService() {
 
     private fun recalc(fix: Fix, announceOffRoute: Boolean) {
         val s = _state.value
-        val dest = s.route?.stops?.lastOrNull() ?: s.route?.shape?.points?.lastOrNull() ?: return
+        val route = s.route ?: return
+        val dest = route.stops.lastOrNull() ?: route.shape.points.lastOrNull() ?: return
         if (announceOffRoute) announcer?.offRoute()?.let(speaker::speak)
         _state.value = s.copy(rerouting = true)
+        rerouteJob?.cancel() // un solo recálculo a la vez: el último en cancelar gana
         rerouteJob = lifecycleScope.launch {
             try {
-                val routes = app.router.route(listOf(fix.position, dest), pendingOptions.copy(excluded = s.closures))
+                // Conserva las paradas que faltan: recalcular no debe saltar el resto del plan.
+                val along = s.progress?.distanceAlongM ?: 0.0
+                val remaining = route.stops.drop(1).dropLast(1).filter { stop ->
+                    route.shape.locate(stop).distanceAlong > along + 25.0
+                }
+                val points = listOf(fix.position) + remaining + dest
+                val routes = app.router.route(points, pendingOptions.copy(excluded = pendingOptions.excluded + s.closures))
                 _state.update { it.copy(route = routes.first(), rerouting = false, error = null) }
                 begin(routes.first(), announceStart = announceOffRoute)
             } catch (e: Exception) {
@@ -280,7 +313,29 @@ class NavigationService : LifecycleService() {
     }
 
     private fun arrive() {
+        val s = _state.value
         _state.update { it.copy(arrived = true) }
+        // El viaje completado se guarda aquí: al apagarse, el servicio resetea su estado
+        // antes de que la pantalla pueda registrarlo (llegaba vacío al historial).
+        val route = s.route
+        val progress = s.progress
+        if (route != null && progress != null && progress.distanceAlongM > 200) {
+            val end = route.stops.lastOrNull() ?: route.shape.points.lastOrNull()
+            if (end != null) {
+                runCatching {
+                    app.trips.record(
+                        Trip(
+                            at = System.currentTimeMillis(),
+                            destName = pendingDestName ?: "Destino",
+                            destLat = end.lat, destLon = end.lon,
+                            distanceM = progress.distanceAlongM,
+                            durationS = (route.durationS - progress.durationRemainingS).coerceAtLeast(0.0),
+                            vehicle = s.vehicle.name,
+                        ),
+                    )
+                }
+            }
+        }
         lifecycleScope.launch {
             delay(15_000)
             stopSelf()
