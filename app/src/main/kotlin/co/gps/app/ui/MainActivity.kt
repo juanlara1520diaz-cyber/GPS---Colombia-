@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -120,9 +121,48 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/**
+ * Tema de la app: azul petróleo del Caribe con acento ámbar. Pensado para leerse a pleno sol
+ * sobre el tablero de una moto: superficies claras de día, fondo profundo de noche, y el
+ * ámbar reservado para lo que exige acción (botón de salida, alertas, progreso a la maniobra).
+ */
+private val Dia = lightColorScheme(
+    primary = Color(0xFF0A4D68),        // petróleo
+    onPrimary = Color(0xFFFFFFFF),
+    secondary = Color(0xFF087E8B),      // teal
+    onSecondary = Color(0xFFFFFFFF),
+    tertiary = Color(0xFFF6A021),       // ámbar (acción)
+    onTertiary = Color(0xFF3F2A00),
+    background = Color(0xFFF7F3EC),     // papel cálido
+    onBackground = Color(0xFF1B232A),
+    surface = Color(0xFFFFFFFF),
+    onSurface = Color(0xFF1B232A),
+    surfaceVariant = Color(0xFFE8E2D6),
+    onSurfaceVariant = Color(0xFF4C565E),
+    outline = Color(0xFF7B8790),
+    outlineVariant = Color(0xFFCAC3B6),
+    error = Color(0xFFB3261E),
+)
+
+private val Noche = darkColorScheme(
+    primary = Color(0xFF6FC9EE),        // cielo claro sobre fondo profundo
+    onPrimary = Color(0xFF063346),
+    secondary = Color(0xFF7FD8DE),
+    onSecondary = Color(0xFF063338),
+    tertiary = Color(0xFFF6B544),       // ámbar (acción)
+    onTertiary = Color(0xFF402A00),
+    background = Color(0xFF10151A),     // asfalto de noche
+    onBackground = Color(0xFFE4E9ED),
+    surface = Color(0xFF171D23),
+    onSurface = Color(0xFFE4E9ED),
+    surfaceVariant = Color(0xFF263039),
+    onSurfaceVariant = Color(0xFFB9C3CB),
+    outline = Color(0xFF8B99A3),
+    outlineVariant = Color(0xFF3A4650),
+    error = Color(0xFFF2B8B5),
+)
+
 @Composable
 fun AppTheme(night: Boolean, content: @Composable () -> Unit) {
-    val colors = if (night) darkColorScheme() else lightColorScheme()
-    val remembered = remember(night) { colors }
-    MaterialTheme(colorScheme = remembered, content = content)
+    MaterialTheme(colorScheme = if (night) Noche else Dia, content = content)
 }

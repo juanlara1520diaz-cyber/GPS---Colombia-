@@ -29,6 +29,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clearAndSetSemantics
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -56,6 +64,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -118,26 +127,39 @@ fun AppScreens(vm: AppViewModel, ui: UiState, nav: NavState, night: Boolean, has
         }
 
         Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            when {
-                !hasLocation -> Message("La app necesita permiso de ubicación precisa para navegar. Ábrelo en Ajustes de Android → Apps → GPS → Permisos.")
-                ui.screen == Screen.NAVIGATE || nav.active -> NavigateScreen(vm, nav, following, onRecenter = {
-                    following = true
-                    nav.progress?.let { controller?.follow(it.snapped, nav.fix?.bearingDeg ?: it.routeBearing) }
-                }, onShowTraveled = {
-                    // Vista atrás: encuadra lo ya recorrido y suelta la cámara.
-                    val r = nav.route; val p = nav.progress
-                    if (r != null && p != null) controller?.showTraveled(r, p.distanceAlongM)
-                    following = false
-                }, onVehicle = { v ->
-                    NavigationService.setVehicle(v)
-                    vm.settings.vehicle = v
-                })
-                installed == null || ui.screen == Screen.DOWNLOADS -> DownloadsScreen(vm, ui)
-                ui.screen == Screen.SEARCH -> SearchScreen(vm, ui)
-                ui.screen == Screen.ROUTES -> RoutesScreen(vm, ui, controller)
-                ui.screen == Screen.SETTINGS -> SettingsScreen(vm)
-                ui.screen == Screen.FAVORITES -> FavoritesScreen(vm)
-                else -> HomeScreen(vm, ui, onRecenter = { ui.fix?.let { controller?.center(it.position) } })
+            // Transición suave entre pantallas: la app se siente viva sin marear en marcha.
+            val clave = when {
+                !hasLocation -> "permiso"
+                ui.screen == Screen.NAVIGATE || nav.active -> "navegar"
+                installed == null || ui.screen == Screen.DOWNLOADS -> "mapas"
+                else -> ui.screen.name
+            }
+            AnimatedContent(
+                targetState = clave,
+                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(180)) },
+                label = "pantalla",
+            ) { k ->
+                when (k) {
+                    "permiso" -> Message("La app necesita permiso de ubicación precisa para navegar. Ábrelo en Ajustes de Android → Apps → GPS → Permisos.")
+                    "navegar" -> NavigateScreen(vm, nav, following, onRecenter = {
+                        following = true
+                        nav.progress?.let { controller?.follow(it.snapped, nav.fix?.bearingDeg ?: it.routeBearing) }
+                    }, onShowTraveled = {
+                        // Vista atrás: encuadra lo ya recorrido y suelta la cámara.
+                        val r = nav.route; val p = nav.progress
+                        if (r != null && p != null) controller?.showTraveled(r, p.distanceAlongM)
+                        following = false
+                    }, onVehicle = { v ->
+                        NavigationService.setVehicle(v)
+                        vm.settings.vehicle = v
+                    })
+                    "mapas" -> DownloadsScreen(vm, ui)
+                    Screen.SEARCH.name -> SearchScreen(vm, ui)
+                    Screen.ROUTES.name -> RoutesScreen(vm, ui, controller)
+                    Screen.SETTINGS.name -> SettingsScreen(vm)
+                    Screen.FAVORITES.name -> FavoritesScreen(vm)
+                    else -> HomeScreen(vm, ui, onRecenter = { ui.fix?.let { controller?.center(it.position) } })
+                }
             }
         }
     }
@@ -215,13 +237,13 @@ private fun HomeScreen(vm: AppViewModel, ui: UiState, onRecenter: () -> Unit) {
                 }
             }
             Spacer(Modifier.width(8.dp))
-            Panel(Modifier.size(BIG).clickable { vm.go(Screen.SETTINGS) }) {
+            Panel(Modifier.size(BIG).clickable { vm.go(Screen.SETTINGS) }.clearAndSetSemantics { contentDescription = "Ajustes" }) {
                 Box(contentAlignment = Alignment.Center) { Text("☰", fontSize = 26.sp) }
             }
         }
         Spacer(Modifier.weight(1f))
         Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-            Panel(Modifier.size(BIG).clickable(onClick = onRecenter)) {
+            Panel(Modifier.size(BIG).clickable(onClick = onRecenter).clearAndSetSemantics { contentDescription = "Centrar en mi posición" }) {
                 Box(contentAlignment = Alignment.Center) { Text("◎", fontSize = 28.sp) }
             }
         }
@@ -391,7 +413,7 @@ private fun RoutesScreen(vm: AppViewModel, ui: UiState, map: MapController?) {
                     }
                 },
                 enabled = map != null && ui.routes.isNotEmpty() && !previewing,
-            ) { Text(if (previewing) "Viendo…" else "Recorrer", textAlign = TextAlign.Center) }
+            ) { Text(if (previewing) "Viendo…" else "Vista previa", textAlign = TextAlign.Center) }
         }
 
         Panel(Modifier.fillMaxWidth().align(Alignment.BottomCenter)) {
@@ -458,7 +480,7 @@ private fun RoutesScreen(vm: AppViewModel, ui: UiState, map: MapController?) {
                     else -> {
                         ui.routes.forEachIndexed { i, r -> RouteCard(r, i == ui.selected, i, ui.options.vehicle) { vm.select(i) } }
                         Spacer(Modifier.height(8.dp))
-                        BigButton("Iniciar", Modifier.fillMaxWidth(), enabled = ui.routes.isNotEmpty()) { vm.startNavigation() }
+                        BigButton("Iniciar navegación", Modifier.fillMaxWidth(), enabled = ui.routes.isNotEmpty()) { vm.startNavigation() }
                     }
                 }
             }
@@ -531,8 +553,8 @@ private fun NavigateScreen(
     val route = nav.route
     val p = nav.progress
     Column(Modifier.fillMaxSize().padding(8.dp)) {
-        // 1. Próxima maniobra
-        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.primaryContainer, shadowElevation = 6.dp) {
+        // 1. Próxima maniobra: petróleo sólido, legible a pleno sol, con barra de progreso ámbar.
+        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.primary, shadowElevation = 6.dp) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (route != null && p != null) {
                     val m = route.maneuvers[p.nextManeuverIndex]
@@ -548,6 +570,18 @@ private fun NavigateScreen(
                 } else Text(if (nav.arrived) "Llegaste" else "Buscando señal GPS…", fontSize = 26.sp, fontWeight = FontWeight.Bold)
             }
         }
+        // Barra ámbar: cuánto queda del tramo actual antes de la maniobra (se vacía al avanzar).
+        if (route != null && p != null) {
+            val m = route.maneuvers[p.nextManeuverIndex]
+            if (m.lengthM > 1.0) {
+                LinearProgressIndicator(
+                    progress = { (1.0 - p.distanceToNextManeuverM / m.lengthM).toFloat().coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(4.dp),
+                    color = MaterialTheme.colorScheme.tertiary,
+                    trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                )
+            }
+        }
         // 2. Maniobra siguiente, solo si está muy cerca
         if (route != null && p != null) {
             val m = route.maneuvers[p.nextManeuverIndex]
@@ -558,19 +592,23 @@ private fun NavigateScreen(
                 }
             }
         }
-        when {
+        val banner = when {
             // Aviso breve de confirmación (retén/peligro/cierre reportado); dura ~4 s.
-            nav.notice != null && System.currentTimeMillis() - nav.noticeAt < 4_000 -> Banner(nav.notice!!)
-            nav.rerouting -> Banner("Calculando una nueva ruta…")
-            nav.gpsWeak -> Banner("Señal GPS débil: posición estimada")
-            nav.error != null -> Banner(nav.error)
-            nav.arrived -> Banner("Llegaste a tu destino")
+            nav.notice != null && System.currentTimeMillis() - nav.noticeAt < 4_000 -> nav.notice
+            nav.rerouting -> "Calculando una nueva ruta…"
+            nav.gpsWeak -> "Señal GPS débil: posición estimada"
+            nav.error != null -> nav.error
+            nav.arrived -> "Llegaste a tu destino"
+            else -> null
+        }
+        AnimatedVisibility(visible = banner != null, enter = slideInVertically { -it } + fadeIn(), exit = fadeOut()) {
+            banner?.let { Banner(it) }
         }
         Spacer(Modifier.weight(1f))
         // Botón para retomar el seguimiento tras mover el mapa con el dedo.
         if (!following) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                Panel(Modifier.size(BIG).clickable(onClick = onRecenter)) {
+                Panel(Modifier.size(BIG).clickable(onClick = onRecenter).clearAndSetSemantics { contentDescription = "Volver a seguirme" }) {
                     Box(contentAlignment = Alignment.Center) { Text("◎", fontSize = 28.sp) }
                 }
             }

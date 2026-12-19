@@ -99,11 +99,11 @@ class NavigationFlowTest {
         compose.onAllNodesWithText("Pradomar")[0].performClick()
 
         // Comparación de rutas calculadas en el teléfono, sin Internet.
-        waitText("Iniciar")
+        waitText("Iniciar navegación")
         waitText("sin tráfico")
         shot("4-rutas")
         // El panel de rutas es desplazable: el botón puede quedar fuera de la vista.
-        compose.onNodeWithText("Iniciar").performScrollTo().performClick()
+        compose.onNodeWithText("Iniciar navegación").performScrollTo().performClick()
 
         // Navegación: avanzar por la ruta a 40 km/h.
         compose.waitUntil(20_000) { NavigationService.state.value.route != null }
