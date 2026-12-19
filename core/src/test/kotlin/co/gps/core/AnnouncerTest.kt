@@ -19,8 +19,8 @@ class AnnouncerTest {
         val tracker = RouteTracker(r)
         val out = ArrayList<Pair<Double, Announcement>>()
         var d = 0.0
-        while (d <= route.shape.length) {
-            val p = route.shape.pointAt(d)
+        while (d <= r.shape.length) {
+            val p = r.shape.pointAt(d)
             val progress = tracker.update(Fix(p, 5.0, speed, null, 0L))
             announcer.update(progress, speed).forEach { out.add(d to it) }
             d += step
